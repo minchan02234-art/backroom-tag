@@ -28,6 +28,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `food_tp_cooldown`: s, 면에 닿은 순간부터 [지시문]
 - `predator_tp_cooldown`: s [지시문]
 - `tp_range`: m, 순간이동이 닿는 거리
+- `tp_dead_zone`: 마주 보는 두 면 사이에서 순간이동이 안 되는 가운데 구역의 비율 (0.5 = 가운데 절반. 폭 1 m면 중앙선 양옆 25 cm씩)
 - `tp_lock_time`: s, 순간이동 직후 방향을 크게 못 바꾸는 시간
 - `tp_lock_turn`: 그동안 남는 회전 비율
 - `flow_gain`: 순간이동 한 번에 붙는 속도 배율

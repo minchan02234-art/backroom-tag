@@ -55,3 +55,12 @@ export function teleportCooldown(role: 'predator' | 'food', predatorCd: number, 
 export function flowAfterTeleport(flow: number, gain: number, max: number): number {
   return Math.min(max, flow + gain);
 }
+
+/**
+ * True when a body may teleport to a surface d away, with the surface facing it span away
+ * from that one. The middle of the span is a dead zone (zone is its share of the span):
+ * with a span of 1 m and a zone of 0.5, only the 25 cm next to each surface teleports.
+ */
+export function inTeleportBand(d: number, span: number, zone: number): boolean {
+  return d <= span * (1 - zone) / 2 + 1e-9;
+}

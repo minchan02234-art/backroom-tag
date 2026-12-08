@@ -18,6 +18,7 @@
   "food_tp_cooldown": { "value": 0.2, "min": 0, "max": 2, "step": 0.05 },
   "predator_tp_cooldown": { "value": 0.4, "min": 0, "max": 2, "step": 0.05 },
   "tp_range": { "value": 6.5, "min": 2, "max": 15, "step": 0.5 },
+  "tp_dead_zone": { "value": 0.5, "min": 0, "max": 0.9, "step": 0.05 },
   "tp_lock_time": { "value": 0.3, "min": 0, "max": 1.5, "step": 0.05 },
   "tp_lock_turn": { "value": 0.2, "min": 0, "max": 1, "step": 0.05 },
   "flow_gain": { "value": 0.07, "min": 0, "max": 0.3, "step": 0.01 },

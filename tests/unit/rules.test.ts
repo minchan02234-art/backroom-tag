@@ -1,7 +1,7 @@
 // Vitest: the rules in src/game/, run in Node with no browser.
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { approach, flowAfterTeleport, fmtClock, makeRng, surfKey, teleportCooldown } from '../../src/game/rules';
+import { approach, flowAfterTeleport, fmtClock, inTeleportBand, makeRng, surfKey, teleportCooldown } from '../../src/game/rules';
 import { distField, generateWorld, isOpen, los, nodeX, nodeZ, rayWall, solid } from '../../src/game/world';
 import type { WorldTuning } from '../../src/game/types';
 
@@ -96,6 +96,27 @@ describe('the teleport', () => {
     let flow = 1;
     for (let i = 0; i < 100; i++) flow = flowAfterTeleport(flow, gain, max);
     expect(flow).toBe(max);
+  });
+});
+
+describe('the teleport dead zone', () => {
+  const zone = config.tp_dead_zone.value;
+  it('lets the button work only near a surface: on a 1 m span, the outer (1 - zone) / 2 at each side', () => {
+    const band = (1 - zone) / 2;
+    expect(inTeleportBand(band - 0.01, 1, zone)).toBe(true);
+    expect(inTeleportBand(band + 0.01, 1, zone)).toBe(false);
+    expect(inTeleportBand(0.5, 1, zone)).toBe(false); // the centre line never teleports
+  });
+
+  it('is the middle half with the value 0.5: 25 cm from a wall teleports, 26 cm does not', () => { // the exact numbers are the point
+    expect(inTeleportBand(0.25, 1, 0.5)).toBe(true);
+    expect(inTeleportBand(0.26, 1, 0.5)).toBe(false);
+  });
+
+  it('scales with the span: the corridor in the data file', () => {
+    const w = config.corridor_width.value;
+    expect(inTeleportBand(w * (1 - zone) / 2, w, zone)).toBe(true);
+    expect(inTeleportBand(w / 2, w, zone)).toBe(false);
   });
 });
 

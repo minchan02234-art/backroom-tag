@@ -30,10 +30,10 @@ test('boots to the title screen with no errors @boot', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('a scripted run starts a match, runs and kicks to a wall, and the same seed repeats it exactly', async ({ page }) => {
+test('a scripted run starts a match, cannot kick from mid-corridor, kicks to a wall beside it, and the same seed repeats it exactly', async ({ page }) => {
   // ?manual=1 stops the loop, so only step() moves the game: one mechanism, no fake clock.
   // The reference replay's opening: Enter, wait 2 s, ArrowUp 2 s, Space.
-  async function run(): Promise<{ start: Seen; ran: Seen; kicked: Seen; teleports: number; state: unknown }> {
+  async function run(): Promise<{ start: Seen; middle: Seen; ran: Seen; kicked: Seen; teleports: number; state: unknown }> {
     await open(page, 'manual=1&render=cheap&seed=7&role=food');
     return page.evaluate(() => {
       const g = window.game!;
@@ -41,13 +41,16 @@ test('a scripted run starts a match, runs and kicks to a wall, and the same seed
       g.press('Enter'); g.step(1, false);
       g.step(120, false);
       const start = seen();
-      g.hold('ArrowUp', true); g.step(120, false);
+      g.hold('ArrowUp', true); g.step(30, false);
+      g.press('Space'); g.step(1, false); // halfway between the corridor's two walls: the button does nothing
+      const middle = seen();
+      g.step(89, false);
       const ran = seen();
       g.press('Space'); g.step(1, false);
       const kicked = seen();
       g.hold('ArrowUp', false);
       const teleports = (g.events as { type: string; who: string }[]).filter(e => e.type === 'teleport' && e.who === 'food').length;
-      return { start, ran, kicked, teleports, state: JSON.parse(JSON.stringify(g.state)) };
+      return { start, middle, ran, kicked, teleports, state: JSON.parse(JSON.stringify(g.state)) };
     });
   }
   const first = await run();
@@ -60,6 +63,7 @@ test('a scripted run starts a match, runs and kicks to a wall, and the same seed
   expect(Math.hypot(dx, dz)).toBeGreaterThan(1); // two seconds of running went somewhere
   expect(first.ran.timeLeft).toBeLessThan(first.start.timeLeft); // the clock runs while the chase does
   expect(first.ran.lives).toBe(config.lives.value);
+  expect(first.middle.on).toBe('floor'); // the dead zone between two facing walls
   expect(first.kicked.on).toBe('wall'); // the one button took the food from the floor to a wall
   expect(first.teleports).toBe(1);
   expect(first.kicked.player.feet.y).toBeGreaterThan(0);
