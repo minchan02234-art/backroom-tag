@@ -65,6 +65,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cam_slide_follow`: 순간이동 뒤 미끄러져 따라가는 빠르기
 - `fog_distance`: m, 이보다 먼 곳은 검은 안개에 완전히 가려 보이지 않는다 (이 거리의 40%부터 서서히 어두워진다)
 - `food_fog_scale`: 푸드로 할 때 보이는 거리의 배율. fog_distance에 곱한다 (0.67이면 프레데터가 보는 거리의 3분의 2)
+- `map_size`: vh, 오른쪽 아래 원형 지도의 지름. 원의 반지름이 fog_distance에 맞춰지고, 길은 자기 시야만큼만 그려진다. 지도에 상대가 뜨는 거리와 CPU 푸드가 프레데터를 알아채는 거리도 같은 시야 값을 쓴다
 - `fov`: deg
 - `shake_amp`: m, 순간이동 흔들림 세기
 - `shake_time`: s, 흔들림 길이

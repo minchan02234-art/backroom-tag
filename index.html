@@ -13,7 +13,7 @@
   .layer { position: fixed; inset: 0; display: none; }
   .layer.on { display: flex; }
 
-  /* HUD: the clock and the three lives, nothing else */
+  /* HUD: the clock, the three lives and the round map, nothing else */
   #hud { pointer-events: none; }
   #clock { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%);
     background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 0.6vh 3.2vh;
@@ -24,6 +24,7 @@
   .pip { width: 3.6vh; height: 3.6vh; border-radius: 50%; box-sizing: border-box;
     border: 0.4vh solid #8a877c; }
   .pip.full { background: #f6f3e6; border-color: #f6f3e6; }
+  #minimap { position: absolute; right: 3vw; bottom: 3.4vh; border-radius: 50%; }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0;
     background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.15), rgba(160, 10, 5, 0.85)); }
 
@@ -55,6 +56,7 @@
 
 <div id="hud" class="layer">
   <div id="clock">3:00</div>
+  <canvas id="minimap"></canvas>
   <div id="lives"><b>FOOD</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
 </div>
 <div id="flash"></div>

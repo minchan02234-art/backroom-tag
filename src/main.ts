@@ -15,6 +15,8 @@ type Parts = Record<string, THREE.Group>;
 /** What the CPU is thinking: where it is heading and what it means to do with the button. */
 interface AI {
   timer: number; gx: number; gz: number; has: boolean; tp: boolean; down: boolean; climb: boolean;
+  /** The CPU food's memory: where it last saw the predator (mem false: never yet). */
+  mem: boolean; memX: number; memZ: number;
   /** On the same wall as the food: run at it, along the wall and up or down it, to the height gy. */
   same: boolean; gy: number;
   /** The surface the button should reach, when the CPU has chosen one. */
@@ -59,6 +61,10 @@ const scene3 = new THREE.Scene();
 scene3.background = new THREE.Color(0x000000);
 /** Black fog: nothing past tune.fog_distance shows (times tune.food_fog_scale for the food); it starts to darken at FOG_NEAR of that distance. */
 const FOG_NEAR = 0.4;
+/** How far a role sees, in m: the fog, the round map and what the CPU knows all use it. */
+function sightOf(role: Role): number { return tune.fog_distance * (role === 'food' ? tune.food_fog_scale : 1); }
+/** Horizontal distance between two runners, in m: the one sight is measured against. */
+function apart(a: Runner, b: Runner): number { return Math.hypot(a.feet.x - b.feet.x, a.feet.z - b.feet.z); }
 const fog = new THREE.Fog(0x000000, tune.fog_distance * FOG_NEAR, tune.fog_distance);
 scene3.fog = fog;
 function fit(): void {
@@ -161,7 +167,7 @@ function buildWorld(): void {
     gridSize: tune.grid_size, cellSize: tune.cell_size, corridorWidth: tune.corridor_width,
     ceilingHeight: tune.ceiling_height, mergeChance: () => tune.merge_chance,
   }, rng);
-  buildWorldMeshes();
+  buildWorldMeshes(); buildMapImage();
 }
 const solid = (x: number, z: number): boolean => W.solid(world, x, z);
 const nodeX = (k: number): number => W.nodeX(world, k);
@@ -282,7 +288,7 @@ function makeRunner(role: Role, isCpu: boolean): Runner {
     face: new V3(0, 0, 1), // face: the way the body runs on a wall (it can point up or down)
     speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
     input: { dir: new V3(), hint: new V3(), tp: false, want: null },
-    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
+    ai: { timer: 0, gx: 0, gz: 0, has: false, mem: false, memX: 0, memZ: 0, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
   };
   // what draws the runner stays out of the state a check reads
   for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
@@ -518,8 +524,13 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
     ai.timer = cpuTune('react') * (0.8 + 0.4 * rng());
     const skill = cpuTune('tp'), mistake = rng() < cpuTune('mistake');
     const mx = e.feet.x, mz = e.feet.z, ox = centerX(other), oz = centerZ(other);
-    const eps = endpoints(mx, mz), field = distField(other.feet.x, other.feet.z);
-    const gap = bodyGap(e, other);
+    // what the CPU knows is what its round map shows: the predator always sees the food; the
+    // food sees the predator only within its sight, and otherwise runs from where it last saw it
+    const seen = e.role === 'predator' || apart(e, other) <= sightOf(e.role);
+    if (seen && e.role === 'food') { ai.mem = true; ai.memX = other.feet.x; ai.memZ = other.feet.z; }
+    const lost = e.role === 'food' && !ai.mem; // never seen yet: it roams
+    const eps = endpoints(mx, mz), field = seen ? distField(other.feet.x, other.feet.z) : distField(ai.memX, ai.memZ);
+    const gap = seen ? bodyGap(e, other) : Infinity;
     ai.has = true;
     if (e.role === 'predator') {
       if (los(mx, mz, ox, oz)) { // seen: run at where the food will be
@@ -536,12 +547,12 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
     } else {
       if (eps.length === 1) {
         const k = eps[0][0];
-        const stillGood = ai.lastK === k && ai.choice >= 0 && field[ai.choice] > w.cell * 0.75;
+        const stillGood = ai.lastK === k && ai.choice >= 0 && (lost || field[ai.choice] > w.cell * 0.75);
         if (!stillGood) {
           let best = -1, bv = -Infinity;
           for (const o of w.adj[k]) {
             let ahead = 0; for (const o2 of w.adj[o]) if (o2 !== k) ahead = Math.max(ahead, field[o2]);
-            const v = mistake ? rng() : field[o] + 0.6 * ahead + rng() * 0.5;
+            const v = mistake || lost ? rng() : field[o] + 0.6 * ahead + rng() * 0.5;
             if (v > bv) { bv = v; best = o; }
           }
           ai.lastK = k; ai.choice = best;
@@ -549,7 +560,7 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
         ai.gx = nodeX(ai.choice); ai.gz = nodeZ(ai.choice);
       } else {
         ai.lastK = -1;
-        const pick = field[eps[0][0]] - eps[0][1] >= field[eps[1][0]] - eps[1][1] ? eps[0][0] : eps[1][0];
+        const pick = lost ? (ai.choice === eps[1][0] ? eps[1][0] : eps[0][0]) : field[eps[0][0]] - eps[0][1] >= field[eps[1][0]] - eps[1][1] ? eps[0][0] : eps[1][0];
         ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
       }
     }
@@ -635,7 +646,7 @@ function placePair(foodNode: number): void { // the food at a crossing, the pred
   for (const [e, ex, ez, hx, hz] of spots) {
     e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
     e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.input.want = null; e.ghost.visible = false; e.ghostT = 0;
-    e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null;
+    e.ai.timer = 0; e.ai.has = false; e.ai.mem = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null;
     targetQuat(e, e.vq);
   }
   snapCamera();
@@ -849,6 +860,7 @@ function drawUI(): void {
       $('resStat').textContent = `역할: ${P ? '프레데터' : '푸드'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmtClock(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
     }
   }
+  if (scene === 'play' || scene === 'pause' || scene === 'results') drawMap();
   const c = fmtClock(state.timeLeft);
   if (ui.clock !== c) { ui.clock = c; $('clock').textContent = c; }
   if (ui.lives !== state.lives) {
@@ -868,6 +880,61 @@ $('againBtn').addEventListener('click', () => { if (scene === 'results') startMa
 $('toTitleBtn').addEventListener('click', () => { if (scene === 'results') { reset(); scene = 'title'; } });
 addEventListener('tune', () => { if (scene === 'title') reset(); }); // the tweak panel moved a value: the map is read again
 
+// ---- The round map, bottom right: the ways within your sight, and the other runner ----------
+const mapCv = $('minimap') as HTMLCanvasElement, mapG = mapCv.getContext('2d')!;
+const MAP_PPM = 4; // pixels a metre in the map's picture of the whole maze
+const mapImg = document.createElement('canvas');
+/** Paints the whole maze once a match: open floor light, pillars and outside clear. */
+function buildMapImage(): void {
+  const n = Math.ceil(world.size * MAP_PPM);
+  mapImg.width = mapImg.height = n;
+  const g = mapImg.getContext('2d')!, img = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (solid((x + 0.5) / MAP_PPM, (y + 0.5) / MAP_PPM)) continue;
+    const i = (x + y * n) * 4; img.data[i] = 214; img.data[i + 1] = 196; img.data[i + 2] = 120; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+/** Draws the round map: turned with the view (ahead is up), the same scale for both roles. */
+function drawMap(): void {
+  const px = Math.round(innerHeight * tune.map_size / 100 * Math.min(2, devicePixelRatio || 1));
+  if (mapCv.width !== px) { mapCv.width = mapCv.height = px; }
+  const css = `${tune.map_size}vh`; if (mapCv.style.width !== css) { mapCv.style.width = mapCv.style.height = css; }
+  const g = mapG, R = px / 2, me = state.player, them = state.cpu;
+  const see = sightOf(me.role), s = (R - 2) / Math.max(1, tune.fog_distance), r = see * s; // px a metre; your sight's radius
+  const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA, co = Math.cos(yaw), si = Math.sin(yaw);
+  const lerp = (e: Runner, k: 'x' | 'z'): number => e.prev[k] + (e.feet[k] - e.prev[k]) * ALPHA;
+  const ox = lerp(me, 'x'), oz = lerp(me, 'z');
+  const toMap = (x: number, z: number): [number, number] => {
+    const dx = x - ox, dz = z - oz;
+    return [R + s * (-dx * co + dz * si), R - s * (dx * si + dz * co)];
+  };
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, px, px);
+  g.fillStyle = 'rgba(0, 0, 0, 0.82)'; g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.fill();
+  g.save(); g.beginPath(); g.arc(R, R, r, 0, Math.PI * 2); g.clip();
+  g.setTransform(-s * co / MAP_PPM, -s * si / MAP_PPM, s * si / MAP_PPM, -s * co / MAP_PPM, R + s * (co * ox - si * oz), R + s * (si * ox + co * oz));
+  g.globalAlpha = 0.9; g.drawImage(mapImg, 0, 0); g.globalAlpha = 1;
+  g.restore(); g.setTransform(1, 0, 0, 1, 0, 0);
+  // the other runner: the food always shows on the predator's map (at the rim when far);
+  // the predator shows on the food's map only within the food's sight
+  const d = apart(me, them);
+  if (me.role === 'predator' || d <= see) {
+    let [tx, ty] = toMap(lerp(them, 'x'), lerp(them, 'z'));
+    const k = Math.hypot(tx - R, ty - R), lim = R - px * 0.04;
+    if (k > lim) { tx = R + (tx - R) * lim / k; ty = R + (ty - R) * lim / k; }
+    g.fillStyle = them.role === 'food' ? '#ffffff' : '#ff2d22';
+    g.beginPath(); g.arc(tx, ty, px * 0.035, 0, Math.PI * 2); g.fill();
+  }
+  // you: an arrow in the middle, pointing the way you run
+  const hx = me.heading.x, hz = me.heading.z, a = Math.atan2(-hx * co + hz * si, hx * si + hz * co), L = px * 0.05;
+  g.translate(R, R); g.rotate(a);
+  g.fillStyle = me.role === 'predator' ? '#ff5a4e' : '#f1dc7a';
+  g.beginPath(); g.moveTo(0, -L); g.lineTo(L * 0.7, L * 0.7); g.lineTo(0, L * 0.3); g.lineTo(-L * 0.7, L * 0.7); g.closePath(); g.fill();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.strokeStyle = 'rgba(241, 220, 122, 0.55)'; g.lineWidth = Math.max(1, px * 0.012);
+  g.beginPath(); g.arc(R, R, R - g.lineWidth / 2, 0, Math.PI * 2); g.stroke();
+}
+
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
 function step(): void {
   readPad();
@@ -883,7 +950,7 @@ function tick(): void {
 }
 function drawFrame(): void {
   if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
-  const see = tune.fog_distance * (state.player.role === 'food' ? tune.food_fog_scale : 1); // the food sees less far
+  const see = sightOf(state.player.role); // the food sees less far
   if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
   scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
 }
