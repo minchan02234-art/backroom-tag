@@ -1,0 +1,68 @@
+# The values' notes
+
+What `prototypes/backroom-tag/config.js` said beside its values, kept here because `data/config.json`
+holds no comments. The values themselves are in `data/config.json`.
+
+- `seed`: 0 = a new map and role every match; any other number (or ?seed=) fixes them
+
+---- 한 판 ----
+- `match_time`: s, 푸드가 버티면 이기는 시간
+- `lives`: 푸드의 라이프
+- `catch_pause`: s, 잡힌 뒤 멈추는 연출 [지시문]
+- `ready_pause`: s, 다시 놓인 뒤 출발 전 멈춤
+- `role_intro`: s, 역할 발표
+- `restart_distance`: m, 다시 시작할 때 벌리는 거리 [지시문]
+
+---- 달리기 ----
+- `food_speed`: m/s [지시문]
+- `predator_speed`: m/s, 곧은 길 기준 [지시문]
+- `food_turn_rate`: deg/s, 방향을 트는 빠르기
+- `predator_turn_rate`: deg/s, 프레데터는 덜 민첩
+- `food_corner_slow`: 방향이 90도 어긋날 때 잃는 속도 비율
+- `predator_corner_slow`: 프레데터는 코너에서 더 느려짐
+- `accel`: m/s², 가속
+- `decel`: m/s², 손을 뗐을 때 감속
+- `gravity`: m/s², 벽 끝에서 떨어질 때
+
+---- 순간이동(점프 겸 벽 박차기) ----
+- `food_tp_cooldown`: s, 면에 닿은 순간부터 [지시문]
+- `predator_tp_cooldown`: s [지시문]
+- `tp_range`: m, 순간이동이 닿는 거리
+- `tp_lock_time`: s, 순간이동 직후 방향을 크게 못 바꾸는 시간
+- `tp_lock_turn`: 그동안 남는 회전 비율
+- `flow_gain`: 순간이동 한 번에 붙는 속도 배율
+- `flow_max`: 속도 배율 상한
+- `flow_decay`: 초당 빠지는 속도 배율
+- `wall_run_height`: m, 벽을 달릴 때 발이 닿는 높이
+- `afterimage_time`: s, 순간이동 잔상
+
+---- 맵 ----
+- `grid_size`: 칸, 기둥 덩어리 7×7
+- `cell_size`: m, 갈림길 간격(교차로 중심 사이)
+- `corridor_width`: m, 복도 폭
+- `ceiling_height`: m [지시문]
+- `merge_chance`: 복도 한 토막을 막아 기둥을 길게 잇는 확률 (낮을수록 갈림길이 촘촘)
+
+---- 몸 ----
+- `body_height`: m, 푸드 키
+- `body_radius`: m, 닿음 판정 반지름
+- `predator_scale`: 푸드 대비 [지시문]
+
+---- 카메라 ----
+- `cam_distance`: m, 뒤로 떨어진 거리 (고정)
+- `cam_height`: m, 높이 (고정)
+- `cam_look_height`: m, 바라보는 높이 (고정)
+- `cam_turn_smooth`: s, 캐릭터 뒤로 돌아가는 데 걸리는 시간 (클수록 느리고 부드러움)
+- `cam_turn_max`: deg/s, 화면이 도는 속도 상한
+- `cam_turn_deadzone`: deg, 이만큼 어긋날 때까지는 돌지 않음
+- `cam_slide_follow`: 순간이동 뒤 미끄러져 따라가는 빠르기
+- `fov`: deg
+- `shake_amp`: m, 순간이동 흔들림 세기
+- `shake_time`: s, 흔들림 길이
+
+---- CPU (쉬움 / 중간 / 어려움) ----
+- `cpu_easy_react`: s, 판단을 다시 하는 간격
+- `cpu_easy_speed`: 속도 배율
+- `cpu_easy_tp`: 순간이동을 쓸 만할 때 실제로 쓰는 확률
+- `cpu_easy_mistake`: 갈림길에서 엉뚱한 길을 고르는 확률
+- `cpu_dodge_distance`: m, CPU 푸드가 순간이동으로 피하기 시작하는 거리

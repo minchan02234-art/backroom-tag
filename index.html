@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>백룸 태그</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1608; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; color: #f6f3e6;
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  canvas { display: block; }
+  #stage { position: fixed; inset: 0; }
+  .layer { position: fixed; inset: 0; display: none; }
+  .layer.on { display: flex; }
+
+  /* HUD: the clock and the three lives, nothing else */
+  #hud { pointer-events: none; }
+  #clock { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%);
+    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 0.6vh 3.2vh;
+    font-size: 6vh; font-weight: 800; letter-spacing: 0.06em; }
+  #lives { position: absolute; top: 3.4vh; right: 3vw; display: flex; align-items: center; gap: 1.6vh;
+    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 1.2vh 2.4vh; }
+  #lives b { font-size: 3.4vh; letter-spacing: 0.12em; margin-right: 1vh; }
+  .pip { width: 3.6vh; height: 3.6vh; border-radius: 50%; box-sizing: border-box;
+    border: 0.4vh solid #8a877c; }
+  .pip.full { background: #f6f3e6; border-color: #f6f3e6; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.15), rgba(160, 10, 5, 0.85)); }
+
+  /* Title, role call, pause, results: HTML over the scene */
+  .screen { flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: rgba(22, 19, 8, 0.78); }
+  .screen h1 { font-size: 11vh; margin: 0 0 1vh; letter-spacing: 0.08em; color: #f1dc7a;
+    text-shadow: 0 0.6vh 0 #5b4d16; }
+  .screen h2 { font-size: 8vh; margin: 0 0 1.5vh; }
+  .screen p { font-size: 2.9vh; margin: 0.6vh 0; color: #e9e3c8; }
+  .screen .dim { color: #b9b08a; font-size: 2.4vh; }
+  .row { display: flex; gap: 1.6vh; margin: 2.4vh 0 1vh; justify-content: center; }
+  button { font: inherit; font-size: 3vh; font-weight: 700; color: #f6f3e6; cursor: pointer;
+    background: #3a331a; border: 0.35vh solid #7d6f33; border-radius: 1vh; padding: 1.1vh 3vh; }
+  button.sel { background: #f1dc7a; color: #2a2408; border-color: #f1dc7a; }
+  button.go { background: #d42a22; border-color: #d42a22; font-size: 3.6vh; padding: 1.4vh 5vh; margin-top: 2vh; }
+  .keys { margin-top: 2.5vh; display: grid; grid-template-columns: auto auto; gap: 0.8vh 2.4vh;
+    text-align: left; font-size: 2.6vh; }
+  .keys span:nth-child(odd) { color: #f1dc7a; font-weight: 700; text-align: right; }
+  #intro { background: rgba(22, 19, 8, 0.45); pointer-events: none; }
+  #intro h2 { font-size: 9vh; text-shadow: 0 0.5vh 0 rgba(0, 0, 0, 0.5); }
+  .pred { color: #ff5a4e; } .food { color: #ffffff; }
+  #labels { align-items: flex-end; justify-content: center; gap: 24vw; padding-bottom: 8vh;
+    font-size: 4.5vh; font-weight: 800; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="hud" class="layer">
+  <div id="clock">3:00</div>
+  <div id="lives"><b>FOOD</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
+</div>
+<div id="flash"></div>
+
+<div id="title" class="layer screen">
+  <h1>백룸 태그</h1>
+  <p>바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>
+  <p class="dim">역할은 시작할 때 무작위로 정해집니다 · 상대는 CPU</p>
+  <div class="row" id="diffs">
+    <button data-diff="easy">쉬움</button>
+    <button data-diff="mid">중간</button>
+    <button data-diff="hard">어려움</button>
+  </div>
+  <p class="dim">CPU 난이도: ← → 로 고르기</p>
+  <div class="keys">
+    <span>W A S D / 방향키</span><span>이동</span>
+    <span>스페이스</span><span>가까운 벽으로 순간이동 · 벽에서는 맞은편 벽으로 · 천장에서는 바닥으로</span>
+    <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동</span>
+    <span>벽 위에서</span><span>앞뒤로 달리고, 벽 쪽 키로 오르고 반대쪽 키로 내려감 · 맨 위에서 스페이스를 누르면 천장</span>
+    <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
+    <span>P</span><span>일시 정지</span>
+  </div>
+  <button class="go" id="startBtn">Enter 로 시작</button>
+</div>
+
+<div id="intro" class="layer screen">
+  <h2 id="introRole"></h2>
+  <p id="introGoal"></p>
+</div>
+
+<div id="pause" class="layer screen">
+  <h2>일시 정지</h2>
+  <p>P 를 누르면 계속합니다</p>
+</div>
+
+<div id="results" class="layer screen">
+  <h2 id="resHead"></h2>
+  <p id="resWhy"></p>
+  <p class="dim" id="resStat"></p>
+  <div class="row">
+    <button class="go" id="againBtn">Enter 로 다시 하기</button>
+  </div>
+  <button id="toTitleBtn">T: 타이틀로</button>
+</div>
+
+<div id="labels" class="layer"><span class="pred">프레데터</span><span class="food">푸드</span></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
