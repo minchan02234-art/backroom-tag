@@ -1,25 +1,49 @@
-// The game: the one-shot's script, carried over as it was. The grow step splits it
-// by what the code does and moves it to TypeScript.
-import './config.js';
+// The game: scenes, the loop, the drawing and the runners. The rules with no browser in them
+// live in src/game/ (the map, the random source, the small formulas) and are tested there.
 import * as THREE from 'three';
+import { CONFIG, tune } from './config';
+import { clock, install, manual, params } from './hook';
+import { STEP, approach, flowAfterTeleport, fmtClock, makeRng, rad, surfKey, teleportCooldown, type Rng } from './game/rules';
+import * as W from './game/world';
+import type { Surf, TeleportPlan, World } from './game/types';
 
-'use strict';
-// ---- Built to be checked ----------------------------------------------------------------
-const params = new URLSearchParams(location.search);
-const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
-const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
-const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
-const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
-let seed;
-function rng() { // mulberry32; every gameplay random call reads this, never Math.random
-  seed = (seed + 0x6D2B79F5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+type Role = 'predator' | 'food';
+type Diff = 'easy' | 'mid' | 'hard';
+type SceneName = 'figures' | 'title' | 'play' | 'pause' | 'results';
+type Figure = THREE.Group;
+type Parts = Record<string, THREE.Group>;
+/** What the CPU is thinking: where it is heading and what it means to do with the button. */
+interface AI {
+  timer: number; gx: number; gz: number; has: boolean; tp: boolean; down: boolean; climb: boolean;
+  hint: V3; lastK: number; choice: number; stuck: number; override: number;
 }
-const events = []; // window.game.events: anything the game wants a run to see
+/** One body in the match. What draws it (mesh and the rest) stays out of what a check reads. */
+interface Runner {
+  role: Role; isCpu: boolean; scale: number; h: number; r: number;
+  feet: V3; prev: V3; n: V3; surf: Surf; heading: V3; face: V3;
+  carry: { x: number; z: number; sig: number | null } | null;
+  speed: number; vy: number; cd: number; lock: number; flow: number; phase: number; ghostT: number;
+  input: { dir: V3; hint: V3; tp: boolean };
+  ai: AI;
+  readonly mesh: Figure; readonly ghost: Figure;
+  readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly mat: THREE.MeshPhongMaterial; readonly ghostMat: THREE.MeshBasicMaterial; readonly vq: THREE.Quaternion;
+}
+/** The match as a check reads it (window.game.state). The order of the keys is the order a run logs. */
+interface State {
+  t: number; gap: number; on: Surf; phase: 'intro' | 'ready' | 'run' | 'caught' | 'done'; phaseT: number;
+  timeLeft: number; lives: number; role: Role; difficulty: Diff; catches: number; winner: '' | Role; gained: string; seed: number;
+  predator: Runner; food: Runner; player: Runner; cpu: Runner;
+}
+/** A CPU value for the chosen difficulty: cpu_<difficulty>_<what> in data/config.json. */
+const cpuTune = (what: 'react' | 'speed' | 'tp' | 'mistake'): number => tune[`cpu_${difficulty}_${what}`];
+
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let rng: Rng = makeRng(1); // every gameplay random call reads this, never Math.random
+const events: unknown[] = []; // window.game.events: anything the game wants a run to see
 const V3 = THREE.Vector3;
-const $ = id => document.getElementById(id);
+type V3 = THREE.Vector3;
+const $ = (id: string): HTMLElement => document.getElementById(id)!;
 
 // ---- Screen ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: !CHEAP });
@@ -29,15 +53,15 @@ $('stage').appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 200);
 const scene3 = new THREE.Scene();
 scene3.background = new THREE.Color(0x2b2510);
-function fit() {
+function fit(): void {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 }
 addEventListener('resize', fit); fit();
 
 // ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
-const down = new Set(), hit = new Set();
-const pressed = code => hit.has(code); // true for one step after the key goes down
+const down = new Set<string>(), hit = new Set<string>();
+const pressed = (code: string): boolean => hit.has(code); // true for one step after the key goes down
 addEventListener('keydown', e => {
   if (!e.repeat) { down.add(e.code); hit.add(e.code); }
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -45,7 +69,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => down.delete(e.code));
 addEventListener('blur', () => down.clear());
 let padA = false, padAEdge = false, padX = 0, padY = 0;
-function readPad() { // one stick and one button
+function readPad(): void { // one stick and one button
   padAEdge = false; padX = 0; padY = 0;
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
@@ -59,10 +83,11 @@ function readPad() { // one stick and one button
 }
 
 // ---- Drawn textures (the look: faded yellow wallpaper, carpet, ceiling tiles, tube lights) ----
-function hash(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); } // art only, not gameplay
-function canvasTex(w, h, paint, rx, ry) {
+function hash(n: number): number { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); } // art only, not gameplay
+type Paint = (g: CanvasRenderingContext2D, w: number, h: number) => void;
+function canvasTex(w: number, h: number, paint: Paint, rx?: number, ry?: number): THREE.CanvasTexture {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  paint(c.getContext('2d'), w, h);
+  paint(c.getContext('2d')!, w, h);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 1, ry || 1);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = CHEAP ? 1 : 4;
@@ -121,77 +146,24 @@ scene3.add(new THREE.AmbientLight(0xfff1c0, 1.15));
 scene3.add(new THREE.HemisphereLight(0xfff7d6, 0x7a6a2c, 0.9));
 const sun = new THREE.DirectionalLight(0xfff6dc, 0.9); sun.position.set(0.35, 1, 0.22); scene3.add(sun);
 
-// ---- The map: a lattice of corridors between thick pillar blocks, made once per match ----
-// Nodes are the crossings (grid_size+1 a side). Every crossing keeps at least two ways out and
-// the whole map stays connected, so there is never a dead end.
-let world = null, worldGroup = null;
-function buildWorld() {
-  const N = tune.grid_size, cell = tune.cell_size, cw = Math.min(tune.corridor_width, cell - 1), H = tune.ceiling_height;
-  const M = N + 1, size = N * cell + cw;
-  const w = { N, M, cell, cw, H, size, openH: new Array(N * M).fill(true), openV: new Array(M * N).fill(true), adj: [] };
-  const segs = [];
-  for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) segs.push({ h: true, idx: i + j * N, a: i + j * M, b: i + 1 + j * M });
-  for (let j = 0; j < N; j++) for (let i = 0; i < M; i++) segs.push({ h: false, idx: i + j * M, a: i + j * M, b: i + (j + 1) * M });
-  const deg = new Array(M * M).fill(0);
-  for (const s of segs) { deg[s.a]++; deg[s.b]++; }
-  const isOpen = s => (s.h ? w.openH : w.openV)[s.idx];
-  const setOpen = (s, v) => { (s.h ? w.openH : w.openV)[s.idx] = v; };
-  const connected = () => {
-    const seen = new Array(M * M).fill(false); const q = [0]; seen[0] = true; let n = 1;
-    const nb = new Array(M * M).fill(0).map(() => []);
-    for (const s of segs) if (isOpen(s)) { nb[s.a].push(s.b); nb[s.b].push(s.a); }
-    while (q.length) { const k = q.pop(); for (const o of nb[k]) if (!seen[o]) { seen[o] = true; n++; q.push(o); } }
-    return n === M * M;
-  };
-  for (let i = segs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [segs[i], segs[j]] = [segs[j], segs[i]]; }
-  for (const s of segs) {
-    if (rng() >= tune.merge_chance) continue;
-    if (deg[s.a] <= 2 || deg[s.b] <= 2) continue;
-    setOpen(s, false);
-    if (connected()) { deg[s.a]--; deg[s.b]--; } else setOpen(s, true);
-  }
-  for (let k = 0; k < M * M; k++) w.adj.push([]);
-  for (const s of segs) if (isOpen(s)) { w.adj[s.a].push(s.b); w.adj[s.b].push(s.a); }
-  w.segs = segs; w.isOpen = isOpen;
-  world = w;
+// ---- The map: made once per match by src/game/world.ts; here it is drawn ----
+let world: World, worldGroup: THREE.Group | null = null;
+function buildWorld(): void {
+  world = W.generateWorld({
+    gridSize: tune.grid_size, cellSize: tune.cell_size, corridorWidth: tune.corridor_width,
+    ceilingHeight: tune.ceiling_height, mergeChance: () => tune.merge_chance,
+  }, rng);
   buildWorldMeshes();
 }
-function solid(x, z) {
-  const w = world;
-  if (x < 0 || z < 0 || x >= w.size || z >= w.size) return true;
-  const i = Math.floor(x / w.cell), j = Math.floor(z / w.cell);
-  const nx = x - i * w.cell < w.cw, nz = z - j * w.cell < w.cw;
-  if (nx && nz) return false;
-  if (!nx && !nz) return true;
-  if (nx) return !w.openV[i + j * w.M];
-  return !w.openH[i + j * w.N];
-}
-function nodeX(k) { return (k % world.M) * world.cell + world.cw / 2; }
-function nodeZ(k) { return Math.floor(k / world.M) * world.cell + world.cw / 2; }
-function endpoints(x, z) { // the crossings this spot hangs off, each with its distance
-  const w = world;
-  const i = Math.max(0, Math.min(w.N, Math.floor(x / w.cell))), j = Math.max(0, Math.min(w.N, Math.floor(z / w.cell)));
-  const nx = x - i * w.cell < w.cw, nz = z - j * w.cell < w.cw;
-  const ks = [i + j * w.M];
-  if (nx && !nz && j < w.N) ks.push(i + (j + 1) * w.M);
-  else if (!nx && nz && i < w.N) ks.push(i + 1 + j * w.M);
-  return ks.map(k => [k, Math.hypot(x - nodeX(k), z - nodeZ(k))]);
-}
-function distField(x, z) { // walking distance from this spot to every crossing
-  const w = world, d = new Array(w.M * w.M).fill(Infinity), q = [];
-  for (const [k, dist] of endpoints(x, z)) { d[k] = dist; q.push(k); }
-  while (q.length) {
-    const k = q.shift();
-    for (const o of w.adj[k]) if (d[k] + w.cell < d[o] - 1e-6) { d[o] = d[k] + w.cell; q.push(o); }
-  }
-  return d;
-}
-function los(x1, z1, x2, z2) {
-  const d = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(d / 0.3);
-  for (let i = 1; i < n; i++) { const t = i / n; if (solid(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t)) return false; }
-  return true;
-}
-function wallBox(x0, z0, x1, z1) {
+const solid = (x: number, z: number): boolean => W.solid(world, x, z);
+const nodeX = (k: number): number => W.nodeX(world, k);
+const nodeZ = (k: number): number => W.nodeZ(world, k);
+const endpoints = (x: number, z: number): [number, number][] => W.endpoints(world, x, z);
+const distField = (x: number, z: number): number[] => W.distField(world, x, z);
+const los = (x1: number, z1: number, x2: number, z2: number): boolean => W.los(world, x1, z1, x2, z2);
+const blocked = (x: number, z: number, r: number): boolean => W.blocked(world, x, z, r);
+const rayWall = (x: number, z: number, dx: number, dz: number, max: number): number => W.rayWall(world, x, z, dx, dz, max);
+function wallBox(x0: number, z0: number, x1: number, z1: number): THREE.Mesh {
   const w = x1 - x0, d = z1 - z0, H = world.H;
   const g = new THREE.BoxGeometry(w, H, d);
   const uv = g.attributes.uv; // wallpaper: 1.5 m a repeat, one repeat up the wall
@@ -202,8 +174,8 @@ function wallBox(x0, z0, x1, z1) {
   const m = new THREE.Mesh(g, matWall); m.position.set((x0 + x1) / 2, H / 2, (z0 + z1) / 2);
   return m;
 }
-function buildWorldMeshes() {
-  if (worldGroup) { scene3.remove(worldGroup); worldGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+function buildWorldMeshes(): void {
+  if (worldGroup) { scene3.remove(worldGroup); worldGroup.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); }
   const w = world, g = new THREE.Group(), S = w.size, T = 2;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matFloor);
   floor.rotation.x = -Math.PI / 2; floor.position.set(S / 2, 0, S / 2); g.add(floor);
@@ -213,11 +185,11 @@ function buildWorldMeshes() {
   g.add(wallBox(-T, -T, S + T, 0), wallBox(-T, S, S + T, S + T), wallBox(-T, 0, 0, S), wallBox(S, 0, S + T, S));
   for (let j = 0; j < w.N; j++) for (let i = 0; i < w.N; i++)
     g.add(wallBox(i * w.cell + w.cw, j * w.cell + w.cw, (i + 1) * w.cell, (j + 1) * w.cell));
-  const lights = [];
+  const lights: [number, number, number][] = [];
   for (let k = 0; k < w.M * w.M; k++) lights.push([nodeX(k), nodeZ(k), 0]);
   for (const s of w.segs) {
     const ax = nodeX(s.a), az = nodeZ(s.a), bx = nodeX(s.b), bz = nodeZ(s.b);
-    if (w.isOpen(s)) lights.push([(ax + bx) / 2, (az + bz) / 2, s.h ? 1 : 0]);
+    if (W.isOpen(w, s)) lights.push([(ax + bx) / 2, (az + bz) / 2, s.h ? 1 : 0]);
     else if (s.h) g.add(wallBox(ax + w.cw / 2, az - w.cw / 2, bx - w.cw / 2, az + w.cw / 2));
     else g.add(wallBox(ax - w.cw / 2, az + w.cw / 2, ax + w.cw / 2, bz - w.cw / 2));
   }
@@ -234,11 +206,11 @@ function buildWorldMeshes() {
 
 // ---- Figures: faceless, faceted, one flat colour each; drawn from tapered prisms ----
 // The predator is broad, long-armed and hunched with a wedge head; the food is slim and upright.
-function limb(mat, rTop, rBot, len, sides) {
+function limb(mat: THREE.Material, rTop: number, rBot: number, len: number, sides: number): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, sides), mat);
   m.position.y = -len / 2; return m;
 }
-function buildFigure(kind, mat) {
+function buildFigure(kind: Role, mat: THREE.Material): Figure {
   const P = kind === 'predator';
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const legLen = 0.42, hipY = 0.86;
@@ -253,7 +225,7 @@ function buildFigure(kind, mat) {
   head.position.y = P ? 0.7 : 0.69; head.scale.set(P ? 0.8 : 0.88, P ? 1.25 : 1.15, P ? 1.05 : 0.95);
   if (P) head.rotation.x = 0.25;
   chest.add(head);
-  const parts = { body, chest };
+  const parts: Parts = { body, chest };
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * 0.085, hipY, 0); body.add(hip);
     hip.add(limb(mat, 0.078, 0.055, legLen, 4));
@@ -270,24 +242,24 @@ function buildFigure(kind, mat) {
   g.userData.parts = parts;
   return g;
 }
-function poseFigure(g, phase, amount) { // a run cycle; amount 0 stands still
-  const p = g.userData.parts, s = Math.sin(phase) * amount, c = Math.cos(phase) * amount;
+function poseFigure(g: Figure, phase: number, amount: number): void { // a run cycle; amount 0 stands still
+  const p: Parts = g.userData.parts, s = Math.sin(phase) * amount, c = Math.cos(phase) * amount;
   p.hipL.rotation.x = -s * 0.95; p.hipR.rotation.x = s * 0.95;
   p.kneeL.rotation.x = 0.15 + Math.max(0, c) * 1.3; p.kneeR.rotation.x = 0.15 + Math.max(0, -c) * 1.3;
   p.shL.rotation.x = s * 0.9; p.shR.rotation.x = -s * 0.9;
   p.elbL.rotation.x = -0.35 - amount * 0.9; p.elbR.rotation.x = -0.35 - amount * 0.9;
   p.body.position.y = Math.abs(c) * 0.04 * amount;
 }
-function copyPose(dst, src) {
-  const a = dst.userData.parts, b = src.userData.parts;
+function copyPose(dst: Figure, src: Figure): void {
+  const a: Parts = dst.userData.parts, b: Parts = src.userData.parts;
   for (const k in a) { a[k].rotation.copy(b[k].rotation); a[k].position.copy(b[k].position); }
   dst.position.copy(src.position); dst.quaternion.copy(src.quaternion); dst.scale.copy(src.scale);
 }
-const COLORS = { predator: 0xd42a22, food: 0xf3f1ea };
+const COLORS: Record<Role, number> = { predator: 0xd42a22, food: 0xf3f1ea };
 
 // ---- Runners ----------------------------------------------------------------------------
 const UP = new V3(0, 1, 0);
-function makeRunner(role, isCpu) {
+function makeRunner(role: Role, isCpu: boolean): Runner {
   const s = role === 'predator' ? tune.predator_scale : 1;
   const mat = new THREE.MeshPhongMaterial({ color: COLORS[role], flatShading: true, shininess: 6, specular: 0x222222 });
   const ghostMat = new THREE.MeshBasicMaterial({ color: COLORS[role], transparent: true, opacity: 0, depthWrite: false });
@@ -307,16 +279,16 @@ function makeRunner(role, isCpu) {
   // what draws the runner stays out of the state a check reads
   for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
     Object.defineProperty(e, k, { value: v, enumerable: false });
-  return e;
+  return e as unknown as Runner;
 }
 const actors = new THREE.Group(); scene3.add(actors);
-function bodySegment(e, a, b) { // the capsule's axis, feet to head along the surface normal
+function bodySegment(e: Runner, a: V3, b: V3): void { // the capsule's axis, feet to head along the surface normal
   a.copy(e.feet).addScaledVector(e.n, e.r); b.copy(e.feet).addScaledVector(e.n, e.h - e.r);
 }
-function segDist(p1, q1, p2, q2) { // closest distance between two segments
+function segDist(p1: V3, q1: V3, p2: V3, q2: V3): number { // closest distance between two segments
   const d1 = _a.subVectors(q1, p1), d2 = _b.subVectors(q2, p2), r = _c.subVectors(p1, p2);
   const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
-  let s, t;
+  let s: number, t: number;
   if (a <= 1e-9 && e <= 1e-9) return r.length();
   if (a <= 1e-9) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
   else {
@@ -334,57 +306,44 @@ function segDist(p1, q1, p2, q2) { // closest distance between two segments
 }
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3();
 const _p1 = new V3(), _q1 = new V3(), _p2 = new V3(), _q2 = new V3(), _n = new V3(), _f = new V3();
-function bodyGap(a, b) { bodySegment(a, _p1, _q1); bodySegment(b, _p2, _q2); return segDist(_p1, _q1, _p2, _q2) - a.r - b.r; }
-function planGap(e, plan, other) { // the gap to the other body if e stood where the plan lands
+function bodyGap(a: Runner, b: Runner): number { bodySegment(a, _p1, _q1); bodySegment(b, _p2, _q2); return segDist(_p1, _q1, _p2, _q2) - a.r - b.r; }
+function planGap(e: Runner, plan: TeleportPlan, other: Runner): number { // the gap to the other body if e stood where the plan lands
   _n.set(plan.nx, plan.ny, plan.nz); _f.set(plan.x, plan.y, plan.z);
   _p1.copy(_f).addScaledVector(_n, e.r); _q1.copy(_f).addScaledVector(_n, e.h - e.r);
   bodySegment(other, _p2, _q2);
   return segDist(_p1, _q1, _p2, _q2) - e.r - other.r;
 }
-// Which surface a body is on: the floor (a fall counts as the floor), the ceiling, or one wall face.
-// A catch needs both bodies on the same one.
-function surfKey(surf, nx, nz) { return surf === 'ceil' ? 'C' : surf === 'wall' ? 'W' + Math.round(nx) + ',' + Math.round(nz) : 'F'; }
-function sameSurface(a, b) { return surfKey(a.surf, a.n.x, a.n.z) === surfKey(b.surf, b.n.x, b.n.z); }
-function centerX(e) { return e.surf === 'wall' ? e.feet.x + e.n.x * e.h / 2 : e.feet.x; }
-function centerZ(e) { return e.surf === 'wall' ? e.feet.z + e.n.z * e.h / 2 : e.feet.z; }
+function sameSurface(a: Runner, b: Runner): boolean { return surfKey(a.surf, a.n.x, a.n.z) === surfKey(b.surf, b.n.x, b.n.z); }
+function centerX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * e.h / 2 : e.feet.x; }
+function centerZ(e: Runner): number { return e.surf === 'wall' ? e.feet.z + e.n.z * e.h / 2 : e.feet.z; }
 
-function blocked(x, z, r) { return solid(x - r, z - r) || solid(x + r, z - r) || solid(x - r, z + r) || solid(x + r, z + r); }
-function moveXZ(e, dx, dz) {
+function moveXZ(e: Runner, dx: number, dz: number): void {
   const r = e.r + 0.05; let x = e.feet.x + dx, z = e.feet.z;
   if (blocked(x, z, r)) x = e.feet.x;
   z += dz; if (blocked(x, z, r)) z = e.feet.z;
   e.feet.x = x; e.feet.z = z;
 }
-function rayWall(x, z, dx, dz, max) { // distance to the first wall face along an axis, or -1
-  for (let t = 0.1; t <= max + 0.1; t += 0.1) {
-    if (solid(x + dx * t, z + dz * t)) {
-      let a = t - 0.1, b = t;
-      for (let i = 0; i < 7; i++) { const m = (a + b) / 2; if (solid(x + dx * m, z + dz * m)) b = m; else a = m; }
-      return a;
-    }
-  }
-  return -1;
-}
-const AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const AXES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Where the one button takes you. Floor: the nearest wall (or the wall on the side you hold).
 // Wall: up to the ceiling (or, holding away from the wall, across to the facing wall).
 // Ceiling: down to the floor (or the wall on the side you hold).
-function planTeleport(e, hint) {
+function planTeleport(e: Runner, hint: V3): TeleportPlan | null {
   const R = tune.tp_range, H = world.H, f = e.feet;
   const wy = e.surf === 'ceil' ? H - e.r - 0.5 : Math.min(tune.wall_run_height, H - e.r - 0.1);
   if (e.surf === 'wall') {
-    const up = { surf: 'ceil', x: f.x + e.n.x * (e.r + 0.3), y: H, z: f.z + e.n.z * (e.r + 0.3), nx: 0, ny: -1, nz: 0 };
+    const up: TeleportPlan = { surf: 'ceil', x: f.x + e.n.x * (e.r + 0.3), y: H, z: f.z + e.n.z * (e.r + 0.3), nx: 0, ny: -1, nz: 0 };
     // at the top of the wall, or holding into the wall (up): kick to the ceiling
     if (f.y >= H - e.r - 0.5 || hint.x * e.n.x + hint.z * e.n.z < -0.5) return up;
     const t = rayWall(f.x + e.n.x * 0.05, f.z + e.n.z * 0.05, e.n.x, e.n.z, R); // else kick across to the facing wall
     if (t > e.r * 2) return { surf: 'wall', x: f.x + e.n.x * (t + 0.03), y: f.y, z: f.z + e.n.z * (t + 0.03), nx: -e.n.x, ny: 0, nz: -e.n.z };
     return up;
   }
-  let near = null, side = null;
+  type WallPlan = TeleportPlan & { t: number };
+  let near: WallPlan | null = null, side: WallPlan | null = null;
   for (const [ax, az] of AXES) {
     const t = rayWall(f.x, f.z, ax, az, R);
     if (t < 0) continue;
-    const p = { surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t };
+    const p: WallPlan = { surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t };
     if (!near || t < near.t) near = p;
     if (hint.x * ax + hint.z * az > 0.5 && (!side || t < side.t)) side = p;
   }
@@ -392,7 +351,7 @@ function planTeleport(e, hint) {
   if (e.surf === 'ceil') return { surf: 'floor', x: f.x, y: 0, z: f.z, nx: 0, ny: 1, nz: 0 };
   return near;
 }
-function doTeleport(e, plan) {
+function doTeleport(e: Runner, plan: TeleportPlan): void {
   if (tune.afterimage_time > 0) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; e.ghostT = tune.afterimage_time; }
   e.feet.set(plan.x, plan.y, plan.z); e.n.set(plan.nx, plan.ny, plan.nz); e.surf = plan.surf; e.vy = 0;
   if (plan.surf === 'wall') {
@@ -402,31 +361,29 @@ function doTeleport(e, plan) {
     const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg); e.face.copy(e.heading);
   }
   e.carry = null; e.prev.copy(e.feet);
-  e.cd = e.role === 'predator' ? tune.predator_tp_cooldown : tune.food_tp_cooldown; // counted from touching the new surface
+  e.cd = teleportCooldown(e.role, tune.predator_tp_cooldown, tune.food_tp_cooldown); // counted from touching the new surface
   e.lock = tune.tp_lock_time;
-  e.flow = Math.min(tune.flow_max, e.flow + tune.flow_gain);
+  e.flow = flowAfterTeleport(e.flow, tune.flow_gain, tune.flow_max);
   targetQuat(e, e.vq);
   if (e === state.player) cam.shake = tune.shake_time;
   events.push({ t: state.t, type: 'teleport', who: e.role, to: plan.surf });
 }
 const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
-function targetQuat(e, out) {
+function targetQuat(e: Runner, out: THREE.Quaternion): void {
   const fwd = e.surf === 'wall' ? e.face : e.heading;
   _fw.copy(fwd).addScaledVector(e.n, -fwd.dot(e.n));
   if (_fw.lengthSq() < 1e-6) _fw.set(1, 0, 0); _fw.normalize();
   _r.crossVectors(e.n, _fw);
   _mx.makeBasis(_r, e.n, _fw); out.setFromRotationMatrix(_mx);
 }
-const rad = d => d * Math.PI / 180;
-function approach(v, target, up, dn, dt) { return v < target ? Math.min(target, v + up * dt) : Math.max(target, v - dn * dt); }
-function updateRunner(e, dt) {
+function updateRunner(e: Runner, dt: number): void {
   const P = e.role === 'predator';
   e.prev.copy(e.feet);
   e.cd = Math.max(0, e.cd - dt); e.lock = Math.max(0, e.lock - dt);
   e.flow = Math.max(1, e.flow - tune.flow_decay * dt);
   if (e.input.tp && e.cd <= 0) { const plan = planTeleport(e, e.input.hint); if (plan) doTeleport(e, plan); }
   e.input.tp = false;
-  const cpuMul = e.isCpu ? tune['cpu_' + difficulty + '_speed'] : 1;
+  const cpuMul = e.isCpu ? cpuTune('speed') : 1;
   const base = (P ? tune.predator_speed : tune.food_speed) * e.flow * cpuMul;
   const d = e.input.dir, len = Math.min(1, Math.hypot(d.x, d.z));
   if (e.surf === 'wall') {
@@ -497,8 +454,8 @@ function updateRunner(e, dt) {
 const _q = new THREE.Quaternion();
 
 // ---- The player's hands: move keys or the stick, and one button -------------------------
-let latch = null; // the view direction the held keys are read against, so a held turn does not spiral
-function readHuman(e) {
+let latch: { sig: number; yaw: number } | null = null; // the view direction the held keys are read against, so a held turn does not spiral
+function readHuman(e: Runner): void {
   let ix = (down.has('KeyD') || down.has('ArrowRight') ? 1 : 0) - (down.has('KeyA') || down.has('ArrowLeft') ? 1 : 0);
   let iy = (down.has('KeyW') || down.has('ArrowUp') ? 1 : 0) - (down.has('KeyS') || down.has('ArrowDown') ? 1 : 0);
   if (Math.hypot(padX, padY) > 0.25) { ix = padX; iy = padY; }
@@ -520,7 +477,7 @@ function readHuman(e) {
 
 // ---- The CPU: finds its way through the crossings, and uses the button -------------------
 const HINTS = [new V3(0, 0, 0), new V3(1, 0, 0), new V3(-1, 0, 0), new V3(0, 0, 1), new V3(0, 0, -1)];
-function cpuThink(e, other, dt) {
+function cpuThink(e: Runner, other: Runner, dt: number): void {
   const ai = e.ai, w = world;
   ai.timer -= dt; ai.override = Math.max(0, ai.override - dt);
   // stuck against a corner: head for the middle of the nearest crossing for a moment
@@ -528,13 +485,13 @@ function cpuThink(e, other, dt) {
   if (ai.has && e.speed < 0.8 && Math.hypot(ai.gx - e.feet.x, ai.gz - e.feet.z) > 1 && !ai.climb && !ai.down) { ai.stuck += dt; } else ai.stuck = 0;
   if (ai.stuck > 0.7) {
     ai.stuck = 0; ai.override = 0.5;
-    let best = null; for (const ep of endpoints(e.feet.x, e.feet.z)) if (!best || ep[1] < best[1]) best = ep;
-    ai.gx = nodeX(best[0]); ai.gz = nodeZ(best[0]);
+    let best: [number, number] | null = null; for (const ep of endpoints(e.feet.x, e.feet.z)) if (!best || ep[1] < best[1]) best = ep;
+    ai.gx = nodeX(best![0]); ai.gz = nodeZ(best![0]);
     if (e.surf === 'wall' && e.cd <= 0) ai.tp = true, ai.hint.set(0, 0, 0);
   }
   if (ai.timer <= 0 && ai.override <= 0) {
-    ai.timer = tune['cpu_' + difficulty + '_react'] * (0.8 + 0.4 * rng());
-    const skill = tune['cpu_' + difficulty + '_tp'], mistake = rng() < tune['cpu_' + difficulty + '_mistake'];
+    ai.timer = cpuTune('react') * (0.8 + 0.4 * rng());
+    const skill = cpuTune('tp'), mistake = rng() < cpuTune('mistake');
     const mx = e.feet.x, mz = e.feet.z, ox = centerX(other), oz = centerZ(other);
     const eps = endpoints(mx, mz), field = distField(other.feet.x, other.feet.z);
     const gap = bodyGap(e, other);
@@ -575,9 +532,9 @@ function cpuThink(e, other, dt) {
     // surface and the food leaves the predator's
     const myKey = surfKey(e.surf, e.n.x, e.n.z), otKey = surfKey(other.surf, other.n.x, other.n.z);
     ai.down = false; ai.climb = false;
-    let follow = null;
+    let follow: V3 | null = null;
     if (e.role === 'predator' && myKey !== otKey && gap < tune.tp_range + 2) {
-      let wall = null;
+      let wall: V3 | null = null;
       for (const h of HINTS) {
         const plan = planTeleport(e, h); if (!plan) continue;
         if (!follow && surfKey(plan.surf, plan.nx, plan.nz) === otKey) follow = h;
@@ -597,7 +554,7 @@ function cpuThink(e, other, dt) {
     if (e.cd <= 0) {
       const gx = ai.gx - mx, gz = ai.gz - mz, gl = Math.hypot(gx, gz) || 1;
       const stalled = e.surf === 'wall' && !ai.down && !ai.climb && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
-      let chosen = null;
+      let chosen: V3 | null = null;
       if (follow && rng() < Math.max(skill, 0.6)) chosen = follow; // every level follows; the slow ones just react later
       if (!chosen && e.role === 'food' && gap < tune.cpu_dodge_distance && rng() < skill) {
         let bestV = gap + 0.5 + (myKey !== otKey ? 100 : 0);
@@ -621,9 +578,11 @@ function cpuThink(e, other, dt) {
 }
 
 // ---- The match ----------------------------------------------------------------------------
-let scene, state, difficulty = ['easy', 'mid', 'hard'].includes(params.get('diff')) ? params.get('diff') : 'mid';
+const isDiff = (v: string | null): v is Diff => v === 'easy' || v === 'mid' || v === 'hard';
+const askedDiff = params.get('diff');
+let scene: SceneName = 'title', state: State, difficulty: Diff = isDiff(askedDiff) ? askedDiff : 'mid';
 const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0 };
-function placePair(foodNode) { // the food at a crossing, the predator restart_distance away along the corridors
+function placePair(foodNode: number): void { // the food at a crossing, the predator restart_distance away along the corridors
   const w = world, f = state.food, p = state.predator;
   let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
   while (left > 0.01) {
@@ -638,7 +597,8 @@ function placePair(foodNode) { // the food at a crossing, the predator restart_d
   // the food faces an open way that leads away from the predator, never a wall
   const away = w.adj[foodNode].map(o => [(nodeX(o) - nodeX(foodNode)) / w.cell, (nodeZ(o) - nodeZ(foodNode)) / w.cell])
     .sort((a, b) => (a[0] * fx + a[1] * fz) - (b[0] * fx + b[1] * fz))[0];
-  for (const [e, ex, ez, hx, hz] of [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]]) {
+  const spots: [Runner, number, number, number, number][] = [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]];
+  for (const [e, ex, ez, hx, hz] of spots) {
     e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
     e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.carry = null; e.ghost.visible = false; e.ghostT = 0;
     e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false;
@@ -646,25 +606,24 @@ function placePair(foodNode) { // the food at a crossing, the predator restart_d
   }
   snapCamera();
 }
-function snapCamera() {
+function snapCamera(): void {
   const e = state.player;
   cam.yaw = cam.prevYaw = Math.atan2(e.heading.x, e.heading.z);
   cam.focus.set(centerX(e), 0, centerZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null; cam.yawVel = 0;
 }
-function reset() {
-  seed = Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1;
+function reset(): void {
+  rng = makeRng(Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1);
   buildWorld();
   actors.clear();
   const forced = params.get('role');
-  const role = forced === 'predator' || forced === 'food' ? forced : (rng() < 0.5 ? 'predator' : 'food');
+  const role: Role = forced === 'predator' || forced === 'food' ? forced : (rng() < 0.5 ? 'predator' : 'food');
+  const seed = rng.seed();
+  const predator = makeRunner('predator', role !== 'predator'), food = makeRunner('food', role !== 'food');
   state = {
     t: 0, gap: 0, on: 'floor', phase: 'intro', phaseT: tune.role_intro, timeLeft: tune.match_time, lives: tune.lives,
     role, difficulty, catches: 0, winner: '', gained: '', seed,
+    predator, food, player: role === 'predator' ? predator : food, cpu: role === 'predator' ? food : predator,
   };
-  state.predator = makeRunner('predator', role !== 'predator');
-  state.food = makeRunner('food', role !== 'food');
-  state.player = role === 'predator' ? state.predator : state.food;
-  state.cpu = role === 'predator' ? state.food : state.predator;
   placePair(Math.floor(rng() * world.M * world.M));
   if (scene === 'figures' || params.get('scene') === 'figures') { // side by side, facing the viewer
     const x = nodeX(0), z = nodeZ(0);
@@ -672,7 +631,7 @@ function reset() {
     for (const e of [state.predator, state.food]) { e.heading.set(0.25, 0, 1).normalize(); e.prev.copy(e.feet); targetQuat(e, e.vq); e.phase = 0.9; }
   }
 }
-function finish(winner) {
+function finish(winner: Role): void {
   state.winner = winner; state.phase = 'done';
   const won = winner === state.role;
   state.gained = won ? '승리' : '패배';
@@ -680,8 +639,8 @@ function finish(winner) {
   scene = 'results'; resultsLock = 0.6;
 }
 let resultsLock = 0;
-function startMatch() { reset(); scene = 'play'; }
-function updateCamera(dt) {
+function startMatch(): void { reset(); scene = 'play'; }
+function updateCamera(dt: number): void {
   const e = state.player;
   cam.prevYaw = cam.yaw; cam.prevFocus.copy(cam.focus);
   // The view swings round behind the run gently: nothing inside the dead zone, then a damped
@@ -701,9 +660,9 @@ function updateCamera(dt) {
   cam.shake = Math.max(0, cam.shake - dt); cam.t += dt;
 }
 
-const scenes = {
+const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
   figures: {
-    update(dt) { state.t += dt; },
+    update(dt: number) { state.t += dt; },
     draw() {
       const x = nodeX(0), z = nodeZ(0);
       camera.position.set(x + 0.3, 1.25, z + 4.1); camera.lookAt(x, 1.02, z + 0.4);
@@ -711,9 +670,9 @@ const scenes = {
     },
   },
   title: {
-    update(dt) {
+    update(dt: number) {
       state.t += dt;
-      const order = ['easy', 'mid', 'hard'], i = order.indexOf(difficulty);
+      const order: Diff[] = ['easy', 'mid', 'hard'], i = order.indexOf(difficulty);
       if (pressed('ArrowLeft') || pressed('KeyA')) difficulty = order[Math.max(0, i - 1)];
       if (pressed('ArrowRight') || pressed('KeyD')) difficulty = order[Math.min(2, i + 1)];
       if (pressed('Enter') || pressed('Space') || padAEdge) startMatch();
@@ -725,7 +684,7 @@ const scenes = {
     },
   },
   play: {
-    update(dt) {
+    update(dt: number) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
       state.t += dt;
       const p = state.predator, f = state.food;
@@ -737,8 +696,8 @@ const scenes = {
         state.phaseT -= dt;
         if (state.phaseT <= 0) {
           if (state.lives <= 0) { finish('predator'); return; }
-          let best = null; for (const ep of endpoints(f.feet.x, f.feet.z)) if (!best || ep[1] < best[1]) best = ep;
-          placePair(best[0]); state.phase = 'ready'; state.phaseT = tune.ready_pause;
+          let best: [number, number] | null = null; for (const ep of endpoints(f.feet.x, f.feet.z)) if (!best || ep[1] < best[1]) best = ep;
+          placePair(best![0]); state.phase = 'ready'; state.phaseT = tune.ready_pause;
         }
         return;
       }
@@ -773,7 +732,7 @@ const scenes = {
     draw() { scenes.play.draw(); },
   },
   results: {
-    update(dt) {
+    update(dt: number) {
       resultsLock = Math.max(0, resultsLock - dt);
       if (resultsLock > 0) return;
       if (pressed('Enter') || padAEdge) startMatch();
@@ -782,7 +741,7 @@ const scenes = {
     draw() { scenes.play.draw(); },
   },
 };
-function drawActors(alpha, still) {
+function drawActors(alpha: number, still: number): void {
   for (const e of [state.predator, state.food]) {
     e.mesh.visible = true;
     e.mesh.position.lerpVectors(e.prev, e.feet, alpha); e.mesh.quaternion.copy(e.vq);
@@ -805,11 +764,10 @@ function drawActors(alpha, still) {
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
 const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', flash: -1 };
-function fmt(t) { const s = Math.ceil(t - 1e-6); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-function drawUI() {
+function drawUI(): void {
   if (ui.scene !== scene || ui.phase !== state.phase) {
     ui.scene = scene; ui.phase = state.phase;
-    const on = (id, v) => $(id).classList.toggle('on', v);
+    const on = (id: string, v: boolean) => $(id).classList.toggle('on', v);
     on('title', scene === 'title'); on('pause', scene === 'pause'); on('results', scene === 'results');
     on('labels', scene === 'figures');
     on('hud', scene === 'play' || scene === 'pause' || scene === 'results');
@@ -817,20 +775,20 @@ function drawUI() {
     if (state.phase === 'intro') {
       const P = state.role === 'predator';
       $('introRole').innerHTML = P ? '당신은 <span class="pred">프레데터</span>입니다' : '당신은 <span class="food">푸드</span>입니다';
-      $('introGoal').textContent = P ? `${fmt(tune.match_time)} 안에 푸드를 ${tune.lives}번 잡으세요` : `${fmt(tune.match_time)} 동안 잡히지 말고 버티세요`;
+      $('introGoal').textContent = P ? `${fmtClock(tune.match_time)} 안에 푸드를 ${tune.lives}번 잡으세요` : `${fmtClock(tune.match_time)} 동안 잡히지 말고 버티세요`;
     }
     if (scene === 'results') {
       const won = state.winner === state.role, P = state.role === 'predator';
       $('resHead').textContent = won ? '승리!' : '패배';
       $('resHead').className = won ? 'food' : 'pred';
       $('resWhy').textContent = state.winner === 'food'
-        ? (P ? '푸드가 끝까지 버텼습니다' : `${fmt(tune.match_time)}을 버텨 냈습니다`)
+        ? (P ? '푸드가 끝까지 버텼습니다' : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
         : (P ? `푸드를 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
-      const names = { easy: '쉬움', mid: '중간', hard: '어려움' };
-      $('resStat').textContent = `역할: ${P ? '프레데터' : '푸드'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmt(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
+      const names: Record<Diff, string> = { easy: '쉬움', mid: '중간', hard: '어려움' };
+      $('resStat').textContent = `역할: ${P ? '프레데터' : '푸드'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmtClock(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
     }
   }
-  const c = fmt(state.timeLeft);
+  const c = fmtClock(state.timeLeft);
   if (ui.clock !== c) { ui.clock = c; $('clock').textContent = c; }
   if (ui.lives !== state.lives) {
     ui.lives = state.lives;
@@ -838,54 +796,54 @@ function drawUI() {
   }
   if (ui.diff !== difficulty) {
     ui.diff = difficulty;
-    document.querySelectorAll('#diffs button').forEach(b => b.classList.toggle('sel', b.dataset.diff === difficulty));
+    document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.classList.toggle('sel', b.dataset.diff === difficulty));
   }
   const fl = scene === 'play' && state.phase === 'caught' ? Math.round(Math.min(1, state.phaseT / Math.max(0.01, tune.catch_pause) + 0.25) * 20) : 0;
-  if (ui.flash !== fl) { ui.flash = fl; $('flash').style.opacity = fl / 20 * 0.8; }
+  if (ui.flash !== fl) { ui.flash = fl; $('flash').style.opacity = String(fl / 20 * 0.8); }
 }
-document.querySelectorAll('#diffs button').forEach(b => b.addEventListener('click', () => { difficulty = b.dataset.diff; b.blur(); }));
+document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => { if (isDiff(b.dataset.diff ?? null)) difficulty = b.dataset.diff as Diff; b.blur(); }));
 $('startBtn').addEventListener('click', () => { if (scene === 'title') startMatch(); });
 $('againBtn').addEventListener('click', () => { if (scene === 'results') startMatch(); });
 $('toTitleBtn').addEventListener('click', () => { if (scene === 'results') { reset(); scene = 'title'; } });
 addEventListener('tune', () => { if (scene === 'title') reset(); }); // the tweak panel moved a value: the map is read again
 
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
-function step() {
+function step(): void {
   readPad();
   scenes[scene].update(STEP); hit.clear();
 }
-let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
-function tick() {
+let last = 0, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick(): void {
   const now = clock.now();
   acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
   while (acc >= STEP) { step(); acc -= STEP; }
   ALPHA = acc / STEP; // draw between steps, so the view never judders
   drawFrame();
 }
-function drawFrame() {
+function drawFrame(): void {
   if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
   scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
 }
-function frame() { tick(); requestAnimationFrame(frame); }
+function frame(): void { tick(); requestAnimationFrame(frame); }
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
 // ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
-function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+function timer(): void { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
 // ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
-window.game = {
+install({
   get scene() { return scene; },
   get state() { return state; },
-  press(code) { hit.add(code); },
-  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  press(code: string) { hit.add(code); },
+  hold(code: string, on: boolean) { if (on) down.add(code); else down.delete(code); },
   get events() { return events; }, // the loop steps; a check empties it
   step(n = 1, draw = true, alpha = 1) {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }
   },
-};
+});
 
-scene = params.get('scene') || 'title';
+scene = (params.get('scene') || 'title') as SceneName;
 reset();
 last = clock.now();
-if (params.get('manual') === '1') drawFrame();
+if (manual) drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
