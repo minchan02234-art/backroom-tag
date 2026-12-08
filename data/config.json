@@ -26,11 +26,14 @@
   "flow_decay": { "value": 0.1, "min": 0, "max": 1, "step": 0.01 },
   "wall_run_height": { "value": 1.5, "min": 0.6, "max": 2.4, "step": 0.1 },
   "afterimage_time": { "value": 0.35, "min": 0, "max": 1.5, "step": 0.05 },
-  "grid_size": { "value": 7, "min": 3, "max": 15, "step": 1 },
   "cell_size": { "value": 8, "min": 5, "max": 16, "step": 0.5 },
   "corridor_width": { "value": 4, "min": 2.5, "max": 8, "step": 0.5 },
   "ceiling_height": { "value": 3, "min": 2.5, "max": 6, "step": 0.1 },
   "merge_chance": { "value": 0.22, "min": 0, "max": 0.6, "step": 0.02 },
+  "terrain_shift_interval": { "value": 2, "min": 0.5, "max": 20, "step": 0.5 },
+  "terrain_shift_share": { "value": 0.25, "min": 0, "max": 1, "step": 0.05 },
+  "terrain_shift_margin": { "value": 2, "min": 0, "max": 16, "step": 0.5 },
+  "terrain_reach": { "value": 24, "min": 16, "max": 80, "step": 4 },
   "body_height": { "value": 1.7, "min": 1, "max": 2.4, "step": 0.05 },
   "body_radius": { "value": 0.3, "min": 0.15, "max": 0.6, "step": 0.05 },
   "predator_scale": { "value": 1.2, "min": 1, "max": 1.6, "step": 0.05 },
@@ -66,5 +69,6 @@
   "cpu_easy_mistake": { "value": 0.3, "min": 0, "max": 1, "step": 0.05 },
   "cpu_mid_mistake": { "value": 0.1, "min": 0, "max": 1, "step": 0.05 },
   "cpu_hard_mistake": { "value": 0, "min": 0, "max": 1, "step": 0.05 },
-  "cpu_dodge_distance": { "value": 4.5, "min": 1, "max": 10, "step": 0.5 }
+  "cpu_dodge_distance": { "value": 4.5, "min": 1, "max": 10, "step": 0.5 },
+  "cpu_path_reach": { "value": 200, "min": 40, "max": 600, "step": 20 }
 }

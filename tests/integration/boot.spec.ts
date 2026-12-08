@@ -34,7 +34,8 @@ test('a scripted run starts a match, cannot kick from mid-corridor, kicks to a w
   // ?manual=1 stops the loop, so only step() moves the game: one mechanism, no fake clock.
   // The reference replay's opening: Enter, wait 2 s, ArrowUp 2 s, Space.
   async function run(): Promise<{ start: Seen; middle: Seen; ran: Seen; kicked: Seen; teleports: number; state: unknown }> {
-    await open(page, 'manual=1&render=cheap&seed=7&role=food');
+    // seed 5: a map where the food starts facing down a straight corridor, which this script needs
+    await open(page, 'manual=1&render=cheap&seed=5&role=food');
     return page.evaluate(() => {
       const g = window.game!;
       const seen = (): Seen => JSON.parse(JSON.stringify({ scene: g.scene, ...(g.state as object) }));
@@ -67,5 +68,30 @@ test('a scripted run starts a match, cannot kick from mid-corridor, kicks to a w
   expect(first.kicked.on).toBe('wall'); // the one button took the food from the floor to a wall
   expect(first.teleports).toBe(1);
   expect(first.kicked.player.feet.y).toBeGreaterThan(0);
+  expect(await run()).toEqual(first);
+});
+
+test('terrain past the fog is remade during a chase, with no errors, and the same seed remakes it the same way', async ({ page }) => {
+  // Ten seconds of a match with the player running: longer than several terrain_shift_interval.
+  const steps = Math.ceil(config.terrain_shift_interval.value * 5 * 60);
+  async function run(): Promise<{ errors: string[]; shifts: { t: number; changed: number }[]; scene: string; x: number; z: number }> {
+    const errors = await open(page, 'manual=1&render=cheap&seed=7&role=food');
+    const seen = await page.evaluate(n => {
+      const g = window.game!;
+      g.press('Enter'); g.step(1, false);
+      g.step(120, false);
+      g.hold('ArrowUp', true); g.step(n, true);
+      g.hold('ArrowUp', false);
+      const s = g.state as { player: { feet: { x: number; z: number } } };
+      const shifts = (g.events as { t: number; type: string; changed: number }[]).filter(e => e.type === 'terrain').map(e => ({ t: e.t, changed: e.changed }));
+      return { shifts, scene: g.scene as string, x: s.player.feet.x, z: s.player.feet.z };
+    }, steps);
+    return { errors, ...seen };
+  }
+  const first = await run();
+  expect(first.errors).toEqual([]);
+  expect(first.shifts.length).toBeGreaterThanOrEqual(3);
+  expect(first.shifts.every(e => e.changed > 0)).toBe(true);
+  expect(Number.isFinite(first.x) && Number.isFinite(first.z)).toBe(true);
   expect(await run()).toEqual(first);
 });

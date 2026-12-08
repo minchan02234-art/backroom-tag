@@ -5,7 +5,7 @@ import { CONFIG, tune } from './config';
 import { clock, install, manual, params } from './hook';
 import { STEP, approach, flowAfterTeleport, fmtClock, inTeleportBand, makeRng, rad, surfKey, teleportCooldown, type Rng } from './game/rules';
 import * as W from './game/world';
-import type { Surf, TeleportPlan, World } from './game/types';
+import type { Surf, TeleportPlan, Viewer, World } from './game/types';
 
 type Role = 'predator' | 'food';
 type Diff = 'easy' | 'mid' | 'hard';
@@ -160,62 +160,106 @@ scene3.add(new THREE.AmbientLight(0xfff1c0, 1.15));
 scene3.add(new THREE.HemisphereLight(0xfff7d6, 0x7a6a2c, 0.9));
 const sun = new THREE.DirectionalLight(0xfff6dc, 0.9); sun.position.set(0.35, 1, 0.22); scene3.add(sun);
 
-// ---- The map: made once per match by src/game/world.ts; here it is drawn ----
+// ---- The map: src/game/world.ts makes it, endless, and remakes what is past the fog; here it is drawn ----
 let world: World, worldGroup: THREE.Group | null = null;
+let shiftT = 0; // seconds until hidden terrain is made again
+/** The crossing a match starts round. */
+const HOME = W.nodeKey(0, 0);
+/** The two runners as the terrain sees them: it changes only out of the sight of both. The view sits cam_distance behind the body, so that is added. */
+function viewers(): Viewer[] {
+  return [state.predator, state.food].map(e => ({ x: e.feet.x, z: e.feet.z, sight: sightOf(e.role) + tune.cam_distance + tune.terrain_shift_margin }));
+}
 function buildWorld(): void {
-  world = W.generateWorld({
-    gridSize: tune.grid_size, cellSize: tune.cell_size, corridorWidth: tune.corridor_width,
-    ceilingHeight: tune.ceiling_height, mergeChance: () => tune.merge_chance,
-  }, rng);
-  buildWorldMeshes(); buildMapImage();
+  world = W.makeWorld({ cellSize: tune.cell_size, corridorWidth: tune.corridor_width, ceilingHeight: tune.ceiling_height });
+  // nobody has seen anything yet: everything the two could see from their starting spots is made now
+  const sight = tune.fog_distance + tune.restart_distance + tune.cam_distance + tune.terrain_shift_margin;
+  W.extend(world, [{ x: nodeX(HOME), z: nodeZ(HOME), sight }], tune.terrain_reach, tune.merge_chance, rng, true);
+  shiftT = tune.terrain_shift_interval;
+}
+/** Each step of the chase: the map is made ahead of the runners, and now and then what neither can see is made again. */
+function updateTerrain(dt: number): void {
+  const v = viewers();
+  W.extend(world, v, tune.terrain_reach, tune.merge_chance, rng);
+  shiftT -= dt;
+  if (shiftT > 0) return;
+  shiftT += Math.max(STEP, tune.terrain_shift_interval);
+  const changed = W.shift(world, v, tune.terrain_shift_share, tune.merge_chance, rng);
+  if (changed) events.push({ t: state.t, type: 'terrain', changed });
 }
 const solid = (x: number, z: number): boolean => W.solid(world, x, z);
 const nodeX = (k: number): number => W.nodeX(world, k);
 const nodeZ = (k: number): number => W.nodeZ(world, k);
+const adjOf = (k: number): number[] => W.adj(world, k);
 const endpoints = (x: number, z: number): [number, number][] => W.endpoints(world, x, z);
-const distField = (x: number, z: number): number[] => W.distField(world, x, z);
 const los = (x1: number, z1: number, x2: number, z2: number): boolean => W.los(world, x1, z1, x2, z2);
 const blocked = (x: number, z: number, r: number): boolean => W.blocked(world, x, z, r);
 const rayWall = (x: number, z: number, dx: number, dz: number, max: number): number => W.rayWall(world, x, z, dx, dz, max);
-function wallBox(x0: number, z0: number, x1: number, z1: number): THREE.Mesh {
-  const w = x1 - x0, d = z1 - z0, H = world.H;
-  const g = new THREE.BoxGeometry(w, H, d);
+/** A wall block w wide (x) and d deep (z), full height, its wallpaper 1.5 m a repeat. */
+function wallGeo(w: number, d: number): THREE.BoxGeometry {
+  const g = new THREE.BoxGeometry(w, world.H, d);
   const uv = g.attributes.uv; // wallpaper: 1.5 m a repeat, one repeat up the wall
   for (let f = 0; f < 6; f++) {
     const span = f < 2 ? d : w;
     for (let v = 0; v < 4; v++) uv.setX(f * 4 + v, uv.getX(f * 4 + v) * span / 1.5);
   }
-  const m = new THREE.Mesh(g, matWall); m.position.set((x0 + x1) / 2, H / 2, (z0 + z1) / 2);
-  return m;
+  return g;
 }
-function buildWorldMeshes(): void {
+// What is drawn of the endless map: the blocks, walls and lights within the view's reach of the
+// player, as four instanced meshes that are filled again when the player enters another cell or
+// the terrain changes. The floor and the ceiling are two big planes that follow the player.
+interface Drawn {
+  world: World; version: number; n: number; ci: number; cj: number;
+  floor: THREE.Mesh; ceil: THREE.Mesh; pillars: THREE.InstancedMesh; wallsH: THREE.InstancedMesh; wallsV: THREE.InstancedMesh; lamps: THREE.InstancedMesh;
+}
+let drawn: Drawn | null = null;
+const TILE = 6; // m: the floor (2 m) and ceiling (1.2 m) patterns both repeat in it, so a plane moved by it shows no jump
+function buildWorldMeshes(n: number): Drawn {
   if (worldGroup) { scene3.remove(worldGroup); worldGroup.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); }
-  const w = world, g = new THREE.Group(), S = w.size, T = 2;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matFloor);
-  floor.rotation.x = -Math.PI / 2; floor.position.set(S / 2, 0, S / 2); g.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matCeil);
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, w.H, S / 2); g.add(ceil);
+  const w = world, g = new THREE.Group(), side = n + 1, block = w.cell - w.cw;
+  const S = 2 * TILE * Math.ceil((n / 2 * w.cell + TILE) / TILE);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matFloor); floor.rotation.x = -Math.PI / 2;
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matCeil); ceil.rotation.x = Math.PI / 2; ceil.position.y = w.H;
   texFloor.repeat.set(S / 2, S / 2); texCeil.repeat.set(S / 1.2, S / 1.2);
-  g.add(wallBox(-T, -T, S + T, 0), wallBox(-T, S, S + T, S + T), wallBox(-T, 0, 0, S), wallBox(S, 0, S + T, S));
-  for (let j = 0; j < w.N; j++) for (let i = 0; i < w.N; i++)
-    g.add(wallBox(i * w.cell + w.cw, j * w.cell + w.cw, (i + 1) * w.cell, (j + 1) * w.cell));
-  const lights: [number, number, number][] = [];
-  for (let k = 0; k < w.M * w.M; k++) lights.push([nodeX(k), nodeZ(k), 0]);
-  for (const s of w.segs) {
-    const ax = nodeX(s.a), az = nodeZ(s.a), bx = nodeX(s.b), bz = nodeZ(s.b);
-    if (W.isOpen(w, s)) lights.push([(ax + bx) / 2, (az + bz) / 2, s.h ? 1 : 0]);
-    else if (s.h) g.add(wallBox(ax + w.cw / 2, az - w.cw / 2, bx - w.cw / 2, az + w.cw / 2));
-    else g.add(wallBox(ax - w.cw / 2, az + w.cw / 2, ax + w.cw / 2, bz - w.cw / 2));
-  }
+  const many = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh => {
+    const m = new THREE.InstancedMesh(geo, mat, count); m.count = 0; m.frustumCulled = false; return m;
+  };
   const panel = new THREE.PlaneGeometry(1.2, 0.6); panel.rotateX(Math.PI / 2);
-  const inst = new THREE.InstancedMesh(panel, matLight, lights.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), one = new V3(1, 1, 1);
-  lights.forEach((l, i) => {
-    q.setFromAxisAngle(up, l[2] ? Math.PI / 2 : 0);
-    m4.compose(new V3(l[0], w.H - 0.02, l[1]), q, one); inst.setMatrixAt(i, m4);
-  });
-  g.add(inst);
+  const d: Drawn = {
+    world: w, version: -1, n, ci: 0, cj: 0, floor, ceil,
+    pillars: many(wallGeo(block, block), matWall, side * side),
+    wallsH: many(wallGeo(block, w.cw), matWall, side * side), wallsV: many(wallGeo(w.cw, block), matWall, side * side),
+    lamps: many(panel, matLight, side * side * 3),
+  };
+  g.add(floor, ceil, d.pillars, d.wallsH, d.wallsV, d.lamps);
   scene3.add(g); worldGroup = g;
+  return d;
+}
+const _m4 = new THREE.Matrix4(), _lq = new THREE.Quaternion(), _lp = new V3(), _one = new V3(1, 1, 1);
+/** Brings what is drawn in step with the map and the player's place. Called before every frame. */
+function syncWorldMeshes(): void {
+  const w = world, c = w.cell, cw = w.cw, me = state.player;
+  const n = 2 * Math.ceil((sightOf(me.role) + tune.cam_distance + c) / c) + 2; // crossings across: all the fog lets through, and one more
+  if (!drawn || drawn.world !== w || drawn.n !== n) drawn = buildWorldMeshes(n);
+  const d = drawn, ci = Math.floor(me.feet.x / c), cj = Math.floor(me.feet.z / c);
+  d.floor.position.set(Math.round(me.feet.x / TILE) * TILE, 0, Math.round(me.feet.z / TILE) * TILE);
+  d.ceil.position.set(d.floor.position.x, w.H, d.floor.position.z);
+  if (d.version === w.version && d.ci === ci && d.cj === cj) return;
+  d.version = w.version; d.ci = ci; d.cj = cj;
+  let np = 0, nh = 0, nv = 0, nl = 0;
+  const put = (m: THREE.InstancedMesh, at: number, x: number, y: number, z: number, turn = false): void => {
+    _lq.setFromAxisAngle(UP, turn ? Math.PI / 2 : 0);
+    m.setMatrixAt(at, _m4.compose(_lp.set(x, y, z), _lq, _one));
+  };
+  const mid = cw + (c - cw) / 2, top = w.H - 0.02;
+  for (let j = cj - n / 2; j <= cj + n / 2; j++) for (let i = ci - n / 2; i <= ci + n / 2; i++) {
+    const x = i * c, z = j * c;
+    put(d.pillars, np++, x + mid, w.H / 2, z + mid);
+    put(d.lamps, nl++, x + cw / 2, top, z + cw / 2);
+    if (W.isOpen(w, true, i, j)) put(d.lamps, nl++, x + mid, top, z + cw / 2, true); else put(d.wallsH, nh++, x + mid, w.H / 2, z + cw / 2);
+    if (W.isOpen(w, false, i, j)) put(d.lamps, nl++, x + cw / 2, top, z + mid); else put(d.wallsV, nv++, x + cw / 2, w.H / 2, z + mid);
+  }
+  const counts: [THREE.InstancedMesh, number][] = [[d.pillars, np], [d.wallsH, nh], [d.wallsV, nv], [d.lamps, nl]];
+  for (const [m, count] of counts) { m.count = count; m.instanceMatrix.needsUpdate = true; }
 }
 
 // ---- Figures: faceless, faceted, one flat colour each; drawn from tapered prisms ----
@@ -356,8 +400,9 @@ function teleportOptions(e: Runner): Option[] {
   for (const [ax, az] of AXES) {
     const t = rayWall(f.x, f.z, ax, az, R);
     if (t < 0) continue;
-    const back = rayWall(f.x, f.z, -ax, -az, world.size); // the wall facing that one
-    if (!inTeleportBand(t, t + (back < 0 ? world.size : back), zone)) continue;
+    const far = t * (1 + zone) / (1 - zone) + 1; // a facing wall farther off than this cannot put you in the middle
+    const back = rayWall(f.x, f.z, -ax, -az, far); // the wall facing that one
+    if (!inTeleportBand(t, t + (back < 0 ? far : back), zone)) continue;
     out.push({ surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t });
   }
   return out;
@@ -507,6 +552,8 @@ function readHuman(e: Runner): void {
 }
 
 // ---- The CPU: finds its way through the crossings, and uses the button -------------------
+/** Crossings the CPU's search looks past the two runners, so a way round a closed corridor is found. */
+const PATH_PAD = 6;
 const HINTS = [new V3(0, 0, 0), new V3(1, 0, 0), new V3(-1, 0, 0), new V3(0, 0, 1), new V3(0, 0, -1)];
 function cpuThink(e: Runner, other: Runner, dt: number): void {
   const ai = e.ai, w = world;
@@ -529,7 +576,13 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
     const seen = e.role === 'predator' || apart(e, other) <= sightOf(e.role);
     if (seen && e.role === 'food') { ai.mem = true; ai.memX = other.feet.x; ai.memZ = other.feet.z; }
     const lost = e.role === 'food' && !ai.mem; // never seen yet: it roams
-    const eps = endpoints(mx, mz), field = seen ? distField(other.feet.x, other.feet.z) : distField(ai.memX, ai.memZ);
+    // the way is found again on the map as it is now, at every thought: terrain that changed out of
+    // sight is simply the new map. Past cpu_path_reach, or where the search does not reach, it heads straight there.
+    const tx = seen ? other.feet.x : ai.memX, tz = seen ? other.feet.z : ai.memZ;
+    const span = Math.min(tune.cpu_path_reach, Math.max(Math.abs(tx - mx), Math.abs(tz - mz)));
+    const found = W.distField(w, tx, tz, Math.ceil(span / w.cell) + PATH_PAD);
+    const field = (k: number): number => found.get(k) ?? Math.abs(nodeX(k) - tx) + Math.abs(nodeZ(k) - tz) + w.cell;
+    const eps = endpoints(mx, mz);
     const gap = seen ? bodyGap(e, other) : Infinity;
     ai.has = true;
     if (e.role === 'predator') {
@@ -538,21 +591,21 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
         ai.gx = ox + other.heading.x * other.speed * lead; ai.gz = oz + other.heading.z * other.speed * lead;
       } else if (eps.length === 1) {
         const k = eps[0][0]; let best = -1, bv = Infinity;
-        for (const o of w.adj[k]) { const v = mistake ? rng() : field[o]; if (v < bv) { bv = v; best = o; } }
+        for (const o of adjOf(k)) { const v = mistake ? rng() : field(o); if (v < bv) { bv = v; best = o; } }
         ai.gx = nodeX(best); ai.gz = nodeZ(best);
       } else {
-        const pick = eps[0][1] + field[eps[0][0]] <= eps[1][1] + field[eps[1][0]] ? eps[0][0] : eps[1][0];
+        const pick = eps[0][1] + field(eps[0][0]) <= eps[1][1] + field(eps[1][0]) ? eps[0][0] : eps[1][0];
         ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
       }
     } else {
       if (eps.length === 1) {
         const k = eps[0][0];
-        const stillGood = ai.lastK === k && ai.choice >= 0 && (lost || field[ai.choice] > w.cell * 0.75);
+        const stillGood = ai.lastK === k && ai.choice >= 0 && (lost || field(ai.choice) > w.cell * 0.75);
         if (!stillGood) {
           let best = -1, bv = -Infinity;
-          for (const o of w.adj[k]) {
-            let ahead = 0; for (const o2 of w.adj[o]) if (o2 !== k) ahead = Math.max(ahead, field[o2]);
-            const v = mistake || lost ? rng() : field[o] + 0.6 * ahead + rng() * 0.5;
+          for (const o of adjOf(k)) {
+            let ahead = 0; for (const o2 of adjOf(o)) if (o2 !== k) ahead = Math.max(ahead, field(o2));
+            const v = mistake || lost ? rng() : field(o) + 0.6 * ahead + rng() * 0.5;
             if (v > bv) { bv = v; best = o; }
           }
           ai.lastK = k; ai.choice = best;
@@ -560,7 +613,7 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
         ai.gx = nodeX(ai.choice); ai.gz = nodeZ(ai.choice);
       } else {
         ai.lastK = -1;
-        const pick = lost ? (ai.choice === eps[1][0] ? eps[1][0] : eps[0][0]) : field[eps[0][0]] - eps[0][1] >= field[eps[1][0]] - eps[1][1] ? eps[0][0] : eps[1][0];
+        const pick = lost ? (ai.choice === eps[1][0] ? eps[1][0] : eps[0][0]) : field(eps[0][0]) - eps[0][1] >= field(eps[1][0]) - eps[1][1] ? eps[0][0] : eps[1][0];
         ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
       }
     }
@@ -631,7 +684,7 @@ function placePair(foodNode: number): void { // the food at a crossing, the pred
   const w = world, f = state.food, p = state.predator;
   let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
   while (left > 0.01) {
-    const opts = w.adj[k].filter(o => o !== prev);
+    const opts = adjOf(k).filter(o => o !== prev);
     let next = opts.find(o => Math.abs((nodeX(o) - nodeX(k)) / w.cell - dirx) < 0.1 && Math.abs((nodeZ(o) - nodeZ(k)) / w.cell - dirz) < 0.1);
     if (first || next === undefined) next = opts[Math.floor(rng() * opts.length)];
     dirx = (nodeX(next) - nodeX(k)) / w.cell; dirz = (nodeZ(next) - nodeZ(k)) / w.cell;
@@ -640,7 +693,7 @@ function placePair(foodNode: number): void { // the food at a crossing, the pred
     prev = k; k = next;
   }
   // the food faces an open way that leads away from the predator, never a wall
-  const away = w.adj[foodNode].map(o => [(nodeX(o) - nodeX(foodNode)) / w.cell, (nodeZ(o) - nodeZ(foodNode)) / w.cell])
+  const away = adjOf(foodNode).map(o => [(nodeX(o) - nodeX(foodNode)) / w.cell, (nodeZ(o) - nodeZ(foodNode)) / w.cell])
     .sort((a, b) => (a[0] * fx + a[1] * fz) - (b[0] * fx + b[1] * fz))[0];
   const spots: [Runner, number, number, number, number][] = [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]];
   for (const [e, ex, ez, hx, hz] of spots) {
@@ -673,9 +726,9 @@ function reset(): void {
     role, difficulty, catches: 0, winner: '', gained: '', seed,
     predator, food, player: role === 'predator' ? predator : food, cpu: role === 'predator' ? food : predator,
   };
-  placePair(Math.floor(rng() * world.M * world.M));
+  placePair(HOME);
   if (scene === 'figures' || params.get('scene') === 'figures') { // side by side, facing the viewer
-    const x = nodeX(0), z = nodeZ(0);
+    const x = nodeX(HOME), z = nodeZ(HOME);
     state.predator.feet.set(x - 0.75, 0, z + 0.4); state.food.feet.set(x + 0.75, 0, z + 0.4);
     for (const e of [state.predator, state.food]) { e.heading.set(0.25, 0, 1).normalize(); e.prev.copy(e.feet); targetQuat(e, e.vq); e.phase = 0.9; }
   }
@@ -737,7 +790,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
   figures: {
     update(dt: number) { state.t += dt; },
     draw() {
-      const x = nodeX(0), z = nodeZ(0);
+      const x = nodeX(HOME), z = nodeZ(HOME);
       camera.position.set(x + 0.3, 1.25, z + 4.1); camera.lookAt(x, 1.02, z + 0.4);
       drawActors(1, 0.75);
     },
@@ -751,7 +804,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       if (pressed('Enter') || pressed('Space') || padAEdge) startMatch();
     },
     draw() { // a slow look around a crossing
-      const k = world.M + 1, a = state.t * 0.12;
+      const k = W.nodeKey(1, 1), a = state.t * 0.12;
       camera.position.set(nodeX(k), 1.6, nodeZ(k)); camera.lookAt(nodeX(k) + Math.sin(a) * 5, 1.5, nodeZ(k) + Math.cos(a) * 5);
       state.predator.mesh.visible = state.food.mesh.visible = false; state.predator.blob.visible = state.food.blob.visible = false;
     },
@@ -776,6 +829,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       }
       readHuman(state.player); cpuThink(state.cpu, state.player, dt);
       updateRunner(p, dt); updateRunner(f, dt);
+      updateTerrain(dt);
       updateCamera(dt);
       state.gap = Math.round(bodyGap(p, f) * 10) / 10; state.on = state.player.surf;
       if (state.gap <= 0 && sameSurface(p, f)) { // bodies touch, on the same surface
@@ -889,19 +943,28 @@ addEventListener('tune', () => { if (scene === 'title') reset(); }); // the twea
 const mapCv = $('minimap') as HTMLCanvasElement, mapG = mapCv.getContext('2d')!;
 const MAP_PPM = 4; // pixels a metre in the map's picture of the whole maze
 const mapImg = document.createElement('canvas');
-/** Paints the whole maze once a match: open floor light, pillars and outside clear. */
-function buildMapImage(): void {
-  const n = Math.ceil(world.size * MAP_PPM);
-  mapImg.width = mapImg.height = n;
-  const g = mapImg.getContext('2d')!, img = g.createImageData(n, n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    if (solid((x + 0.5) / MAP_PPM, (y + 0.5) / MAP_PPM)) continue;
-    const i = (x + y * n) * 4; img.data[i] = 214; img.data[i + 1] = 196; img.data[i + 2] = 120; img.data[i + 3] = 255;
+/** The piece of the map the picture holds: its corner in metres, and what it was painted from. */
+const mapAt = { x0: 0, z0: 0, world: null as World | null, version: -1, ci: 0, cj: 0, half: 0 };
+/** Paints the ways around you (open floor light, the rest clear), again whenever you enter another cell or the terrain changes. */
+function syncMapImage(): void {
+  const w = world, c = w.cell, me = state.player;
+  const ci = Math.floor(me.feet.x / c), cj = Math.floor(me.feet.z / c), half = Math.ceil(sightOf(me.role) / c) + 1;
+  if (mapAt.world === w && mapAt.version === w.version && mapAt.ci === ci && mapAt.cj === cj && mapAt.half === half) return;
+  Object.assign(mapAt, { x0: (ci - half) * c, z0: (cj - half) * c, world: w, version: w.version, ci, cj, half });
+  const n = Math.ceil(((2 * half + 1) * c + w.cw) * MAP_PPM), g = mapImg.getContext('2d')!;
+  if (mapImg.width !== n) mapImg.width = mapImg.height = n; else g.clearRect(0, 0, n, n);
+  g.fillStyle = 'rgb(214, 196, 120)';
+  const P = MAP_PPM, cw = w.cw * P, len = (c - w.cw) * P;
+  for (let j = 0; j <= 2 * half; j++) for (let i = 0; i <= 2 * half; i++) {
+    const x = i * c * P, z = j * c * P, wi = ci - half + i, wj = cj - half + j;
+    g.fillRect(x, z, cw, cw);
+    if (W.isOpen(w, true, wi, wj)) g.fillRect(x + cw, z, len, cw);
+    if (W.isOpen(w, false, wi, wj)) g.fillRect(x, z + cw, cw, len);
   }
-  g.putImageData(img, 0, 0);
 }
 /** Draws the round map: turned with the view (ahead is up), the same scale for both roles. */
 function drawMap(): void {
+  syncMapImage();
   const px = Math.round(innerHeight * tune.map_size / 100 * Math.min(2, devicePixelRatio || 1));
   if (mapCv.width !== px) { mapCv.width = mapCv.height = px; }
   const css = `${tune.map_size}vh`; if (mapCv.style.width !== css) { mapCv.style.width = mapCv.style.height = css; }
@@ -917,7 +980,7 @@ function drawMap(): void {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, px, px);
   g.fillStyle = '#000'; g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.fill(); // past your sight: black
   g.save(); g.beginPath(); g.arc(R, R, r, 0, Math.PI * 2); g.clip();
-  g.setTransform(-s * co / MAP_PPM, -s * si / MAP_PPM, s * si / MAP_PPM, -s * co / MAP_PPM, R + s * (co * ox - si * oz), R + s * (si * ox + co * oz));
+  g.setTransform(-s * co / MAP_PPM, -s * si / MAP_PPM, s * si / MAP_PPM, -s * co / MAP_PPM, R + s * (co * (ox - mapAt.x0) - si * (oz - mapAt.z0)), R + s * (si * (ox - mapAt.x0) + co * (oz - mapAt.z0)));
   g.globalAlpha = 0.9; g.drawImage(mapImg, 0, 0); g.globalAlpha = 1;
   g.restore(); g.setTransform(1, 0, 0, 1, 0, 0);
   // the fog, as on screen: clear up to FOG_NEAR of your sight, then darker to black at its edge
@@ -961,6 +1024,7 @@ function drawFrame(): void {
   if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
   const see = sightOf(state.player.role); // the food sees less far
   if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
+  syncWorldMeshes();
   scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
 }
 function frame(): void { tick(); requestAnimationFrame(frame); }

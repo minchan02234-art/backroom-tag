@@ -38,11 +38,14 @@ holds no comments. The values themselves are in `data/config.json`.
 - `afterimage_time`: s, 순간이동 잔상
 
 ---- 맵 ----
-- `grid_size`: 칸, 기둥 덩어리 7×7
 - `cell_size`: m, 갈림길 간격(교차로 중심 사이)
 - `corridor_width`: m, 복도 폭
 - `ceiling_height`: m [지시문]
 - `merge_chance`: 복도 한 토막을 막아 기둥을 길게 잇는 확률 (낮을수록 갈림길이 촘촘)
+- `terrain_shift_interval`: s, 두 사람 모두의 시야 밖 지형을 다시 뽑는 간격
+- `terrain_shift_share`: 한 번에 다시 뽑는 시야 밖 복도 토막의 비율 (0이면 지형이 바뀌지 않는다)
+- `terrain_shift_margin`: m, 지형이 바뀌려면 시야(안개 거리 + cam_distance)보다 이만큼 더 떨어져 있어야 한다
+- `terrain_reach`: m, 시야 너머로 지형을 미리 만들어 두는 거리. 이보다 한 칸 더 멀어진 곳은 잊고, 돌아오면 새로 만든다. 맵에는 끝이 없다
 
 ---- 몸 ----
 - `body_height`: m, 푸드 키
@@ -77,3 +80,4 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cpu_easy_tp`: 순간이동을 쓸 만할 때 실제로 쓰는 확률
 - `cpu_easy_mistake`: 갈림길에서 엉뚱한 길을 고르는 확률
 - `cpu_dodge_distance`: m, CPU 푸드가 순간이동으로 피하기 시작하는 거리
+- `cpu_path_reach`: m, CPU가 복도를 따라 길을 찾는 최대 거리. 상대가 이보다 멀면 그 방향으로 곧장 간다
