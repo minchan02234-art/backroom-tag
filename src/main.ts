@@ -17,15 +17,17 @@ interface AI {
   timer: number; gx: number; gz: number; has: boolean; tp: boolean; down: boolean; climb: boolean;
   /** On the same wall as the food: run at it, along the wall and up or down it, to the height gy. */
   same: boolean; gy: number;
+  /** The surface the button should reach, when the CPU has chosen one. */
+  want: string | null;
   hint: V3; lastK: number; choice: number; stuck: number; override: number;
 }
 /** One body in the match. What draws it (mesh and the rest) stays out of what a check reads. */
 interface Runner {
   role: Role; isCpu: boolean; scale: number; h: number; r: number;
   feet: V3; prev: V3; n: V3; surf: Surf; heading: V3; face: V3;
-  carry: { x: number; z: number; sig: number | null; wall?: boolean } | null;
   speed: number; vy: number; cd: number; lock: number; flow: number; phase: number; ghostT: number;
-  input: { dir: V3; hint: V3; tp: boolean };
+  /** want: the surface (surfKey) the button should reach, when there is a choice. */
+  input: { dir: V3; hint: V3; tp: boolean; want: string | null };
   ai: AI;
   readonly mesh: Figure; readonly ghost: Figure;
   readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -273,10 +275,10 @@ function makeRunner(role: Role, isCpu: boolean): Runner {
   const e = {
     role, isCpu, scale: s, h: tune.body_height * s, r: tune.body_radius * s,
     feet: new V3(), prev: new V3(), n: new V3(0, 1, 0), surf: 'floor', heading: new V3(0, 0, 1),
-    face: new V3(0, 0, 1), carry: null, // face: the way the body runs on a wall (it can point up or down)
+    face: new V3(0, 0, 1), // face: the way the body runs on a wall (it can point up or down)
     speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
-    input: { dir: new V3(), hint: new V3(), tp: false },
-    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, down: false, climb: false, same: false, gy: 0, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
+    input: { dir: new V3(), hint: new V3(), tp: false, want: null },
+    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
   };
   // what draws the runner stays out of the state a check reads
   for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
@@ -326,28 +328,54 @@ function moveXZ(e: Runner, dx: number, dz: number): void {
   e.feet.x = x; e.feet.z = z;
 }
 const AXES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-// Where the one button takes you: to the surface next to you, and only when you are close to it.
-// Floor or ceiling: the nearest wall (or the wall on the side you hold). Wall: the ceiling near
-// its top, the floor near its bottom. Never straight across (floor to ceiling, wall to facing
-// wall), and never from the middle between two facing surfaces (tp_dead_zone).
-function planTeleport(e: Runner, hint: V3): TeleportPlan | null {
-  const R = tune.tp_range, H = world.H, f = e.feet, zone = tune.tp_dead_zone;
+// Where the one button can take you: to a surface next to the one you are on, and only when you
+// are close to it. Floor or ceiling: a wall. Wall: the ceiling above, the floor below, and at each
+// end the next wall (round a pillar's corner, or the wall that meets this one). Never straight
+// across (floor to ceiling, wall to facing wall), and never from the middle between two facing
+// surfaces (tp_dead_zone). Nothing else changes the surface a body is on.
+type Option = TeleportPlan & { t: number; dx?: number; dz?: number }; // dx, dz: the way along a wall to its end
+function teleportOptions(e: Runner): Option[] {
+  const R = tune.tp_range, H = world.H, f = e.feet, zone = tune.tp_dead_zone, out: Option[] = [];
   if (e.surf === 'wall') {
-    const x = f.x + e.n.x * (e.r + 0.3), z = f.z + e.n.z * (e.r + 0.3);
-    if (H - f.y <= f.y) return inTeleportBand(H - f.y, H, zone) ? { surf: 'ceil', x, y: H, z, nx: 0, ny: -1, nz: 0 } : null;
-    return inTeleportBand(f.y, H, zone) ? { surf: 'floor', x, y: 0, z, nx: 0, ny: 1, nz: 0 } : null;
+    const ox = e.n.x, oz = e.n.z, x = f.x + ox * (e.r + 0.3), z = f.z + oz * (e.r + 0.3);
+    if (inTeleportBand(H - f.y, H, zone)) out.push({ surf: 'ceil', x, y: H, z, nx: 0, ny: -1, nz: 0, t: H - f.y });
+    if (inTeleportBand(f.y, H, zone)) out.push({ surf: 'floor', x, y: 0, z, nx: 0, ny: 1, nz: 0, t: f.y });
+    const ends: (Option | null)[] = [], far = [world.size, world.size];
+    [1, -1].forEach((sg, i) => { // along the wall, each way: where it ends, or where another wall meets it
+      const hx = -oz * sg, hz = ox * sg;
+      const meet = rayWall(f.x + ox * 0.25, f.z + oz * 0.25, hx, hz, world.size);
+      let end = 0; while (end < world.size && solid(f.x - ox * 0.2 + hx * end, f.z - oz * 0.2 + hz * end)) end += 0.05;
+      if (meet >= 0 && meet <= end) { // an inside corner: onto the wall that meets this one
+        const off = e.r + 0.15; far[i] = meet;
+        ends.push({ surf: 'wall', x: f.x + hx * (meet - 0.03) + ox * off, y: f.y, z: f.z + hz * (meet - 0.03) + oz * off, nx: -hx, ny: 0, nz: -hz, hx: ox, hz: oz, t: meet, dx: hx, dz: hz });
+      } else { // an outside corner: round it, onto the next face of the pillar
+        const off = e.r + 0.25, cx = f.x + hx * (end + 0.03) - ox * off, cz = f.z + hz * (end + 0.03) - oz * off; far[i] = end;
+        ends.push(!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2) ? { surf: 'wall', x: cx, y: f.y, z: cz, nx: hx, ny: 0, nz: hz, hx: -ox, hz: -oz, t: end, dx: hx, dz: hz } : null);
+      }
+    });
+    for (const o of ends) if (o && o.t <= R && inTeleportBand(o.t, far[0] + far[1], zone)) out.push(o);
+    return out;
   }
   const wy = e.surf === 'ceil' ? H - e.r - 0.5 : Math.min(tune.wall_run_height, H - e.r - 0.1);
-  type WallPlan = TeleportPlan & { t: number };
-  let near: WallPlan | null = null, side: WallPlan | null = null;
   for (const [ax, az] of AXES) {
     const t = rayWall(f.x, f.z, ax, az, R);
     if (t < 0) continue;
     const back = rayWall(f.x, f.z, -ax, -az, world.size); // the wall facing that one
     if (!inTeleportBand(t, t + (back < 0 ? world.size : back), zone)) continue;
-    const p: WallPlan = { surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t };
-    if (!near || t < near.t) near = p;
-    if (hint.x * ax + hint.z * az > 0.5 && (!side || t < side.t)) side = p;
+    out.push({ surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t });
+  }
+  return out;
+}
+// The one the button picks: the surface asked for (want), else the one on the side you are
+// pushing toward (hint), else the nearest.
+function planTeleport(e: Runner, hint: V3, want: string | null = null): TeleportPlan | null {
+  let near: Option | null = null, side: Option | null = null;
+  for (const o of teleportOptions(e)) {
+    if (want && surfKey(o.surf, o.nx, o.nz) === want) return o;
+    if (!near || o.t < near.t) near = o;
+    const toward = o.dx !== undefined && o.dz !== undefined ? hint.x * o.dx + hint.z * o.dz // along the wall to its end
+      : o.surf === 'wall' ? -(hint.x * o.nx + hint.z * o.nz) : hint.y * -o.ny; // or straight at the surface
+    if (toward > 0.5 && (!side || o.t < side.t)) side = o;
   }
   return side || near;
 }
@@ -358,9 +386,11 @@ function doTeleport(e: Runner, plan: TeleportPlan): void {
     const tx = -plan.nz, tz = plan.nx;
     let s = e.input.dir.x * tx + e.input.dir.z * tz; // run the way you are pushing; with no push, the way you were going
     if (Math.abs(s) < 0.3) s = e.heading.x * tx + e.heading.z * tz;
-    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg); e.face.copy(e.heading);
+    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg);
+    if (plan.hx !== undefined && plan.hz !== undefined) e.heading.set(plan.hx, 0, plan.hz); // round a corner: keep running the way the corner turns
+    e.face.copy(e.heading);
   }
-  e.carry = null; e.prev.copy(e.feet);
+  e.prev.copy(e.feet);
   if (e.isCpu) e.ai.timer = 0; // on a new surface: think again at once
   e.cd = teleportCooldown(e.role, tune.predator_tp_cooldown, tune.food_tp_cooldown); // counted from touching the new surface
   e.lock = tune.tp_lock_time;
@@ -382,8 +412,8 @@ function updateRunner(e: Runner, dt: number): void {
   e.prev.copy(e.feet);
   e.cd = Math.max(0, e.cd - dt); e.lock = Math.max(0, e.lock - dt);
   e.flow = Math.max(1, e.flow - tune.flow_decay * dt);
-  if (e.input.tp && e.cd <= 0) { const plan = planTeleport(e, e.input.hint); if (plan) doTeleport(e, plan); }
-  e.input.tp = false;
+  if (e.input.tp && e.cd <= 0) { const plan = planTeleport(e, e.input.hint, e.input.want); if (plan) doTeleport(e, plan); }
+  e.input.tp = false; e.input.want = null;
   const cpuMul = e.isCpu ? cpuTune('speed') : 1;
   const base = (P ? tune.predator_speed : tune.food_speed) * e.flow * cpuMul;
   const d = e.input.dir, len = Math.min(1, Math.hypot(d.x, d.z));
@@ -406,39 +436,11 @@ function updateRunner(e: Runner, dt: number): void {
     e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
     const mv = e.speed * dt, top = world.H - e.r - 0.05, bot = e.r + 0.05;
     const ny = e.feet.y + e.face.y * mv;
-    if (ny <= bot && e.face.y < -0.3) {
-      // off the bottom of the wall onto the floor, still running. The top of the wall stops you:
-      // only the button takes you onto the ceiling.
-      const toCeil = false;
-      e.feet.set(e.feet.x + ox * (e.r + 0.3), toCeil ? world.H : 0, e.feet.z + oz * (e.r + 0.3));
-      e.n.set(0, toCeil ? -1 : 1, 0); e.surf = toCeil ? 'ceil' : 'floor'; e.heading.set(ox, 0, oz);
-      if (!e.isCpu) e.carry = { x: ox, z: oz, sig: latch ? latch.sig : null }; // the held key keeps carrying you on
-      e.prev.copy(e.feet); targetQuat(e, e.vq);
-    } else {
-      e.feet.y = Math.max(bot, Math.min(top, ny));
-      const hs = e.face.x * tx + e.face.z * tz, sg = hs < 0 ? -1 : 1, hx = tx * sg, hz = tz * sg, step = Math.abs(hs) * mv;
-      const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
-      if (step > 0 && solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25)) {
-        // an inside corner: carry on along the wall that faces us
-        let t = 0; while (t < 2 && !solid(e.feet.x + ox * 0.25 + hx * t, e.feet.z + oz * 0.25 + hz * t)) t += 0.02;
-        const off = e.r + 0.15;
-        e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
-        e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz); e.face.set(ox * Math.abs(hs), e.face.y, oz * Math.abs(hs));
-      } else if (!solid(nx - ox * 0.2, nz - oz * 0.2)) {
-        // the wall ended at a pillar's corner: carry on round it, along the next face of the pillar
-        let t = 0; while (t < 2 && solid(e.feet.x - ox * 0.2 + hx * t, e.feet.z - oz * 0.2 + hz * t)) t += 0.02;
-        const off = e.r + 0.2, cx = e.feet.x + hx * (t + 0.03) - ox * (off + 0.05), cz = e.feet.z + hz * (t + 0.03) - oz * (off + 0.05);
-        if (!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2)) {
-          e.feet.x = cx; e.feet.z = cz;
-          e.n.set(hx, 0, hz); e.heading.set(-ox, 0, -oz); e.face.set(-ox * Math.abs(hs), e.face.y, -oz * Math.abs(hs));
-          if (!e.isCpu) e.carry = { x: -ox, z: -oz, sig: latch ? latch.sig : null, wall: true }; // the held key keeps carrying you round
-          e.prev.copy(e.feet); targetQuat(e, e.vq);
-        } else { // no face to turn onto: drop to the floor, keeping the run
-          e.feet.x = nx + ox * e.h / 2; e.feet.z = nz + oz * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
-          e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
-        }
-      } else { e.feet.x = nx; e.feet.z = nz; }
-    }
+    // every edge of a wall stops you: top, bottom and both ends. Only the button changes surface.
+    e.feet.y = Math.max(bot, Math.min(top, ny));
+    const hs = e.face.x * tx + e.face.z * tz, sg = hs < 0 ? -1 : 1, hx = tx * sg, hz = tz * sg, step = Math.abs(hs) * mv;
+    const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
+    if (step > 0 && !solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25) && solid(nx - ox * 0.2, nz - oz * 0.2)) { e.feet.x = nx; e.feet.z = nz; }
   } else {
     let target = 0;
     if (len > 0.1) {
@@ -482,11 +484,12 @@ function readHuman(e: Runner): void {
     const fx = Math.sin(latch.yaw), fz = Math.cos(latch.yaw), k = m > 1 ? 1 / m : 1;
     e.input.dir.set((fx * iy - fz * ix) * k, 0, (fz * iy + fx * ix) * k);
   }
-  if (e.carry) { // after running over a wall's edge, the same held keys keep you going the same way
-    if (latch && latch.sig === e.carry.sig && (e.surf === 'wall') === !!e.carry.wall) e.input.dir.set(e.carry.x, 0, e.carry.z); else e.carry = null;
-  }
   const side = Math.abs(ix) > 0.5 ? Math.sign(ix) : 0;
   e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
+  if (e.surf === 'wall') { // on a wall the button goes the way you push: along to a corner, up or down
+    const d = e.input.dir, u = -(d.x * e.n.x + d.z * e.n.z);
+    e.input.hint.set(d.x + e.n.x * u, Math.abs(u) > 0.5 ? Math.sign(u) : 0, d.z + e.n.z * u);
+  }
 }
 
 // ---- The CPU: finds its way through the crossings, and uses the button -------------------
@@ -549,6 +552,7 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
     let follow: V3 | null = null;
     if (e.role === 'predator' && myKey !== otKey && gap < tune.tp_range + 2) {
       let wall: V3 | null = null;
+      if (teleportOptions(e).some(o => surfKey(o.surf, o.nx, o.nz) === otKey)) { follow = HINTS[0]; ai.want = otKey; } // the food's surface is in reach
       for (const h of HINTS) {
         const plan = planTeleport(e, h); if (!plan) continue;
         if (!follow && surfKey(plan.surf, plan.nx, plan.nz) === otKey) follow = h;
@@ -573,6 +577,8 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
       const stalled = e.surf === 'wall' && !ai.down && !ai.climb && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
       let chosen: V3 | null = null;
       if (follow && rng() < Math.max(skill, 0.6)) chosen = follow; // every level follows; the slow ones just react later
+      if (!chosen) ai.want = null;
+      if (!chosen && e.surf === 'wall' && (ai.down || stalled) && teleportOptions(e).some(o => o.surf === 'floor')) { chosen = HINTS[0]; ai.want = 'F'; } // low enough on the wall: step off onto the floor
       if (!chosen && e.role === 'food' && gap < tune.cpu_dodge_distance && rng() < skill) {
         let bestV = gap + 0.5 + (myKey !== otKey ? 100 : 0);
         for (const h of HINTS) {
@@ -594,7 +600,7 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
   if (ai.same) { ai.gx = other.feet.x; ai.gz = other.feet.z; }
   const dx = ai.gx - e.feet.x, dz = ai.gz - e.feet.z, dl = Math.hypot(dx, dz);
   if (ai.has && dl > 0.25) e.input.dir.set(dx / dl, 0, dz / dl); else e.input.dir.set(0, 0, 0);
-  e.input.tp = ai.tp; e.input.hint.copy(ai.hint); ai.tp = false;
+  e.input.tp = ai.tp; e.input.hint.copy(ai.hint); e.input.want = ai.tp ? ai.want : null; ai.tp = false; ai.want = null;
 }
 
 // ---- The match ----------------------------------------------------------------------------
@@ -620,8 +626,8 @@ function placePair(foodNode: number): void { // the food at a crossing, the pred
   const spots: [Runner, number, number, number, number][] = [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]];
   for (const [e, ex, ez, hx, hz] of spots) {
     e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
-    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.carry = null; e.ghost.visible = false; e.ghostT = 0;
-    e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false;
+    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.input.want = null; e.ghost.visible = false; e.ghostT = 0;
+    e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null;
     targetQuat(e, e.vq);
   }
   snapCamera();

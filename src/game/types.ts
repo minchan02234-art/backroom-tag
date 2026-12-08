@@ -56,4 +56,7 @@ export interface TeleportPlan {
   nz: number;
   /** Distance to the wall, when the plan is a wall. */
   t?: number;
+  /** The way the body runs after landing, when the plan sets it (round a wall's corner). */
+  hx?: number;
+  hz?: number;
 }
