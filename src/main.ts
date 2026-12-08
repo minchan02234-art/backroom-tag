@@ -57,7 +57,7 @@ $('stage').appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 200);
 const scene3 = new THREE.Scene();
 scene3.background = new THREE.Color(0x000000);
-/** Black fog: nothing past tune.fog_distance shows; it starts to darken at FOG_NEAR of that distance. */
+/** Black fog: nothing past tune.fog_distance shows (times tune.food_fog_scale for the food); it starts to darken at FOG_NEAR of that distance. */
 const FOG_NEAR = 0.4;
 const fog = new THREE.Fog(0x000000, tune.fog_distance * FOG_NEAR, tune.fog_distance);
 scene3.fog = fog;
@@ -883,7 +883,8 @@ function tick(): void {
 }
 function drawFrame(): void {
   if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
-  if (fog.far !== tune.fog_distance) { fog.far = tune.fog_distance; fog.near = tune.fog_distance * FOG_NEAR; }
+  const see = tune.fog_distance * (state.player.role === 'food' ? tune.food_fog_scale : 1); // the food sees less far
+  if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
   scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
 }
 function frame(): void { tick(); requestAnimationFrame(frame); }

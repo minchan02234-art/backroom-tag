@@ -48,6 +48,7 @@
   "cam_turn_deadzone": { "value": 10, "min": 0, "max": 60, "step": 1 },
   "cam_slide_follow": { "value": 5, "min": 0.5, "max": 20, "step": 0.5 },
   "fog_distance": { "value": 24, "min": 6, "max": 80, "step": 1 },
+  "food_fog_scale": { "value": 0.67, "min": 0.2, "max": 1, "step": 0.01 },
   "fov": { "value": 72, "min": 50, "max": 100, "step": 1 },
   "shake_amp": { "value": 0.16, "min": 0, "max": 0.6, "step": 0.01 },
   "shake_time": { "value": 0.22, "min": 0, "max": 1, "step": 0.02 },
