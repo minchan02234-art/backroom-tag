@@ -906,7 +906,7 @@ function drawMap(): void {
   if (mapCv.width !== px) { mapCv.width = mapCv.height = px; }
   const css = `${tune.map_size}vh`; if (mapCv.style.width !== css) { mapCv.style.width = mapCv.style.height = css; }
   const g = mapG, R = px / 2, me = state.player, them = state.cpu;
-  const see = sightOf(me.role), s = (R - 2) / Math.max(1, tune.fog_distance), r = see * s; // px a metre; your sight's radius
+  const see = sightOf(me.role), s = (R - 2) / Math.max(1, tune.map_range), r = Math.min(R, see * s); // px a metre; your sight's radius
   const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA, co = Math.cos(yaw), si = Math.sin(yaw);
   const lerp = (e: Runner, k: 'x' | 'z'): number => e.prev[k] + (e.feet[k] - e.prev[k]) * ALPHA;
   const ox = lerp(me, 'x'), oz = lerp(me, 'z');
@@ -915,11 +915,15 @@ function drawMap(): void {
     return [R + s * (-dx * co + dz * si), R - s * (dx * si + dz * co)];
   };
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, px, px);
-  g.fillStyle = 'rgba(0, 0, 0, 0.82)'; g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#000'; g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.fill(); // past your sight: black
   g.save(); g.beginPath(); g.arc(R, R, r, 0, Math.PI * 2); g.clip();
   g.setTransform(-s * co / MAP_PPM, -s * si / MAP_PPM, s * si / MAP_PPM, -s * co / MAP_PPM, R + s * (co * ox - si * oz), R + s * (si * ox + co * oz));
   g.globalAlpha = 0.9; g.drawImage(mapImg, 0, 0); g.globalAlpha = 1;
   g.restore(); g.setTransform(1, 0, 0, 1, 0, 0);
+  // the fog, as on screen: clear up to FOG_NEAR of your sight, then darker to black at its edge
+  const fogG = g.createRadialGradient(R, R, r * FOG_NEAR, R, R, r);
+  fogG.addColorStop(0, 'rgba(0, 0, 0, 0)'); fogG.addColorStop(1, 'rgba(0, 0, 0, 1)');
+  g.fillStyle = fogG; g.beginPath(); g.arc(R, R, r + 1, 0, Math.PI * 2); g.fill();
   // the other runner: the food always shows on the predator's map (at the rim when far);
   // the predator shows on the food's map only within the food's sight
   const d = apart(me, them);
