@@ -21,7 +21,7 @@ interface AI {
 interface Runner {
   role: Role; isCpu: boolean; scale: number; h: number; r: number;
   feet: V3; prev: V3; n: V3; surf: Surf; heading: V3; face: V3;
-  carry: { x: number; z: number; sig: number | null } | null;
+  carry: { x: number; z: number; sig: number | null; wall?: boolean } | null;
   speed: number; vy: number; cd: number; lock: number; flow: number; phase: number; ghostT: number;
   input: { dir: V3; hint: V3; tp: boolean };
   ai: AI;
@@ -424,9 +424,18 @@ function updateRunner(e: Runner, dt: number): void {
         e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
         e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz); e.face.set(ox * Math.abs(hs), e.face.y, oz * Math.abs(hs));
       } else if (!solid(nx - ox * 0.2, nz - oz * 0.2)) {
-        // the wall ended: drop to the floor, keeping the run
-        e.feet.x = nx + ox * e.h / 2; e.feet.z = nz + oz * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
-        e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
+        // the wall ended at a pillar's corner: carry on round it, along the next face of the pillar
+        let t = 0; while (t < 2 && solid(e.feet.x - ox * 0.2 + hx * t, e.feet.z - oz * 0.2 + hz * t)) t += 0.02;
+        const off = e.r + 0.2, cx = e.feet.x + hx * (t + 0.03) - ox * (off + 0.05), cz = e.feet.z + hz * (t + 0.03) - oz * (off + 0.05);
+        if (!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2)) {
+          e.feet.x = cx; e.feet.z = cz;
+          e.n.set(hx, 0, hz); e.heading.set(-ox, 0, -oz); e.face.set(-ox * Math.abs(hs), e.face.y, -oz * Math.abs(hs));
+          if (!e.isCpu) e.carry = { x: -ox, z: -oz, sig: latch ? latch.sig : null, wall: true }; // the held key keeps carrying you round
+          e.prev.copy(e.feet); targetQuat(e, e.vq);
+        } else { // no face to turn onto: drop to the floor, keeping the run
+          e.feet.x = nx + ox * e.h / 2; e.feet.z = nz + oz * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
+          e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
+        }
       } else { e.feet.x = nx; e.feet.z = nz; }
     }
   } else {
@@ -469,7 +478,7 @@ function readHuman(e: Runner): void {
     e.input.dir.set((fx * iy - fz * ix) * k, 0, (fz * iy + fx * ix) * k);
   }
   if (e.carry) { // after running over a wall's edge, the same held keys keep you going the same way
-    if (latch && latch.sig === e.carry.sig && e.surf !== 'wall') e.input.dir.set(e.carry.x, 0, e.carry.z); else e.carry = null;
+    if (latch && latch.sig === e.carry.sig && (e.surf === 'wall') === !!e.carry.wall) e.input.dir.set(e.carry.x, 0, e.carry.z); else e.carry = null;
   }
   const side = Math.abs(ix) > 0.5 ? Math.sign(ix) : 0;
   e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
