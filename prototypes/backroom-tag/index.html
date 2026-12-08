@@ -407,7 +407,7 @@ function makeRunner(role, isCpu) {
     face: new V3(0, 0, 1), carry: null, // face: the way the body runs on a wall (it can point up or down)
     speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
     input: { dir: new V3(), hint: new V3(), tp: false },
-    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
+    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, down: false, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
   };
   // what draws the runner stays out of the state a check reads
   for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
@@ -446,6 +446,10 @@ function planGap(e, plan, other) { // the gap to the other body if e stood where
   bodySegment(other, _p2, _q2);
   return segDist(_p1, _q1, _p2, _q2) - e.r - other.r;
 }
+// Which surface a body is on: the floor (a fall counts as the floor), the ceiling, or one wall face.
+// A catch needs both bodies on the same one.
+function surfKey(surf, nx, nz) { return surf === 'ceil' ? 'C' : surf === 'wall' ? 'W' + Math.round(nx) + ',' + Math.round(nz) : 'F'; }
+function sameSurface(a, b) { return surfKey(a.surf, a.n.x, a.n.z) === surfKey(b.surf, b.n.x, b.n.z); }
 function centerX(e) { return e.surf === 'wall' ? e.feet.x + e.n.x * e.h / 2 : e.feet.x; }
 function centerZ(e) { return e.surf === 'wall' ? e.feet.z + e.n.z * e.h / 2 : e.feet.z; }
 
@@ -533,7 +537,7 @@ function updateRunner(e, dt) {
     // free running on the wall: along it, and up or down it. Pushing into the wall is up.
     const tx = -e.n.z, tz = e.n.x, ox = e.n.x, oz = e.n.z;
     let s = d.x * tx + d.z * tz, u = -(d.x * ox + d.z * oz);
-    if (e.isCpu) { if (Math.abs(s) > 0.3) u = 0; else { s = 0; u = -1; } } // the CPU runs along, or steps down to the floor
+    if (e.isCpu) { if (!e.ai.down && Math.abs(s) > 0.3) u = 0; else { s = 0; u = -1; } } // the CPU runs along, or steps down to the floor
     const m = Math.hypot(s, u);
     let target = 0;
     if (m > 0.2) {
@@ -669,20 +673,35 @@ function cpuThink(e, other, dt) {
         ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
       }
     }
-    // the button
+    // the button: a catch needs the same surface, so the predator follows the food onto its
+    // surface and the food leaves the predator's
+    const myKey = surfKey(e.surf, e.n.x, e.n.z), otKey = surfKey(other.surf, other.n.x, other.n.z);
+    ai.down = false;
+    let follow = null;
+    if (e.role === 'predator' && myKey !== otKey && gap < tune.tp_range + 2) {
+      let wall = null;
+      for (const h of HINTS) {
+        const plan = planTeleport(e, h); if (!plan) continue;
+        if (!follow && surfKey(plan.surf, plan.nx, plan.nz) === otKey) follow = h;
+        if (!wall && plan.surf === 'wall') wall = h;
+      }
+      if (!follow && otKey === 'C' && e.surf !== 'wall') follow = wall; // a wall first, then up to the ceiling
+      if (!follow && e.surf === 'wall') ai.down = true;                 // no way across from here: step down
+    }
     if (e.cd <= 0) {
       const gx = ai.gx - mx, gz = ai.gz - mz, gl = Math.hypot(gx, gz) || 1;
-      const stalled = e.surf === 'wall' && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
+      const stalled = e.surf === 'wall' && !ai.down && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
       let chosen = null;
-      const close = e.role === 'predator' ? gap < tune.tp_range + 1 : gap < tune.cpu_dodge_distance;
-      if (close && rng() < skill) { // jump to the surface that closes (predator) or opens (food) the gap
-        let bestV = e.role === 'predator' ? gap - 0.8 : gap + 0.5;
+      if (follow && rng() < skill) chosen = follow;
+      if (!chosen && e.role === 'food' && gap < tune.cpu_dodge_distance && rng() < skill) {
+        let bestV = gap + 0.5 + (myKey !== otKey ? 100 : 0);
         for (const h of HINTS) {
           const plan = planTeleport(e, h); if (!plan) continue;
-          const v = planGap(e, plan, other);
-          if (e.role === 'predator' ? v < bestV : v > bestV) { bestV = v; chosen = h; }
+          const v = planGap(e, plan, other) + (surfKey(plan.surf, plan.nx, plan.nz) !== otKey ? 100 : 0);
+          if (v > bestV) { bestV = v; chosen = h; }
         }
       }
+      const close = e.role === 'predator' ? gap < tune.tp_range + 1 : gap < tune.cpu_dodge_distance;
       if (!chosen && (stalled || (!close && (e.role === 'predator' || gap > 8) && rng() < skill * 0.35))) { // keep the flow going between surfaces
         const plan = planTeleport(e, HINTS[0]);
         if (plan && (plan.surf !== 'wall' || Math.abs((gx * plan.nx + gz * plan.nz) / gl) < 0.45)) chosen = HINTS[0];
@@ -814,7 +833,7 @@ const scenes = {
       updateRunner(p, dt); updateRunner(f, dt);
       updateCamera(dt);
       state.gap = Math.round(bodyGap(p, f) * 10) / 10; state.on = state.player.surf;
-      if (state.gap <= 0) { // bodies touch
+      if (state.gap <= 0 && sameSurface(p, f)) { // bodies touch, on the same surface
         state.lives--; state.catches++; state.phase = 'caught'; state.phaseT = tune.catch_pause;
         events.push({ t: state.t, type: 'catch', lives: state.lives });
         return;
