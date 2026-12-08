@@ -332,7 +332,8 @@ const AXES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // are close to it. Floor or ceiling: a wall. Wall: the ceiling above, the floor below, and at each
 // end the next wall (round a pillar's corner, or the wall that meets this one). Never straight
 // across (floor to ceiling, wall to facing wall), and never from the middle between two facing
-// surfaces (tp_dead_zone). Nothing else changes the surface a body is on.
+// surfaces (tp_dead_zone). Nothing else changes the surface a body is on, but for a wall run
+// carrying on from one wall to the next at a corner.
 type Option = TeleportPlan & { t: number; dx?: number; dz?: number }; // dx, dz: the way along a wall to its end
 function teleportOptions(e: Runner): Option[] {
   const R = tune.tp_range, H = world.H, f = e.feet, zone = tune.tp_dead_zone, out: Option[] = [];
@@ -436,11 +437,35 @@ function updateRunner(e: Runner, dt: number): void {
     e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
     const mv = e.speed * dt, top = world.H - e.r - 0.05, bot = e.r + 0.05;
     const ny = e.feet.y + e.face.y * mv;
-    // every edge of a wall stops you: top, bottom and both ends. Only the button changes surface.
+    // The top and the bottom of a wall stop you: only the button takes you to the ceiling or the
+    // floor. The one exception is wall to wall: a run carries on round a pillar's corner, and onto
+    // a wall that meets this one, by itself.
     e.feet.y = Math.max(bot, Math.min(top, ny));
     const hs = e.face.x * tx + e.face.z * tz, sg = hs < 0 ? -1 : 1, hx = tx * sg, hz = tz * sg, step = Math.abs(hs) * mv;
     const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
-    if (step > 0 && !solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25) && solid(nx - ox * 0.2, nz - oz * 0.2)) { e.feet.x = nx; e.feet.z = nz; }
+    const turned = (tox: number, toz: number): void => { // the held keys keep meaning the same way round the corner
+      if (!e.isCpu && latch) { latch.yaw += Math.atan2(tox, toz) - Math.atan2(hx, hz); latch.on = surfKey(e.surf, e.n.x, e.n.z); }
+      e.prev.copy(e.feet); targetQuat(e, e.vq);
+    };
+    if (step > 0 && solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25)) {
+      // a wall meets this one: carry on along it
+      let t = 0; while (t < 2 && !solid(e.feet.x + ox * 0.25 + hx * t, e.feet.z + oz * 0.25 + hz * t)) t += 0.02;
+      const off = e.r + 0.15;
+      e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
+      e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz); e.face.set(ox * Math.abs(hs), e.face.y, oz * Math.abs(hs));
+      turned(ox, oz);
+    } else if (step > 0) {
+      if (solid(nx - ox * 0.2, nz - oz * 0.2)) { e.feet.x = nx; e.feet.z = nz; }
+      else { // the wall ends at a pillar's corner: round it, onto the next face
+        let t = 0; while (t < 2 && solid(e.feet.x - ox * 0.2 + hx * t, e.feet.z - oz * 0.2 + hz * t)) t += 0.02;
+        const off = e.r + 0.25, cx = e.feet.x + hx * (t + 0.03) - ox * off, cz = e.feet.z + hz * (t + 0.03) - oz * off;
+        if (!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2)) {
+          e.feet.x = cx; e.feet.z = cz;
+          e.n.set(hx, 0, hz); e.heading.set(-ox, 0, -oz); e.face.set(-ox * Math.abs(hs), e.face.y, -oz * Math.abs(hs));
+          turned(-ox, -oz);
+        }
+      }
+    }
   } else {
     let target = 0;
     if (len > 0.1) {
