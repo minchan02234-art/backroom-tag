@@ -56,7 +56,11 @@ renderer.shadowMap.enabled = false;
 $('stage').appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 200);
 const scene3 = new THREE.Scene();
-scene3.background = new THREE.Color(0x2b2510);
+scene3.background = new THREE.Color(0x000000);
+/** Black fog: nothing past tune.fog_distance shows; it starts to darken at FOG_NEAR of that distance. */
+const FOG_NEAR = 0.4;
+const fog = new THREE.Fog(0x000000, tune.fog_distance * FOG_NEAR, tune.fog_distance);
+scene3.fog = fog;
 function fit(): void {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -879,6 +883,7 @@ function tick(): void {
 }
 function drawFrame(): void {
   if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
+  if (fog.far !== tune.fog_distance) { fog.far = tune.fog_distance; fog.near = tune.fog_distance * FOG_NEAR; }
   scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
 }
 function frame(): void { tick(); requestAnimationFrame(frame); }

@@ -63,6 +63,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cam_ease_out`: 벽이 사라진 뒤 원래 거리로 물러나는 빠르기 (작을수록 부드러움)
 - `cam_turn_deadzone`: deg, 이만큼 어긋날 때까지는 돌지 않음
 - `cam_slide_follow`: 순간이동 뒤 미끄러져 따라가는 빠르기
+- `fog_distance`: m, 이보다 먼 곳은 검은 안개에 완전히 가려 보이지 않는다 (이 거리의 40%부터 서서히 어두워진다)
 - `fov`: deg
 - `shake_amp`: m, 순간이동 흔들림 세기
 - `shake_time`: s, 흔들림 길이
