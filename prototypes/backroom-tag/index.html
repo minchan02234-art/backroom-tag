@@ -716,7 +716,7 @@ function cpuThink(e, other, dt) {
 
 // ---- The match ----------------------------------------------------------------------------
 let scene, state, difficulty = ['easy', 'mid', 'hard'].includes(params.get('diff')) ? params.get('diff') : 'mid';
-const cam = { yaw: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0 };
+const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0 };
 function placePair(foodNode) { // the food at a crossing, the predator restart_distance away along the corridors
   const w = world, f = state.food, p = state.predator;
   let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
@@ -743,7 +743,7 @@ function placePair(foodNode) { // the food at a crossing, the predator restart_d
 function snapCamera() {
   const e = state.player;
   cam.yaw = cam.prevYaw = Math.atan2(e.heading.x, e.heading.z);
-  cam.focus.set(centerX(e), 0, centerZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null;
+  cam.focus.set(centerX(e), 0, centerZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null; cam.yawVel = 0;
 }
 function reset() {
   seed = Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1;
@@ -778,11 +778,18 @@ function startMatch() { reset(); scene = 'play'; }
 function updateCamera(dt) {
   const e = state.player;
   cam.prevYaw = cam.yaw; cam.prevFocus.copy(cam.focus);
-  if (e.speed > 0.5) {
-    let d = Math.atan2(e.heading.x, e.heading.z) - cam.yaw;
-    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    cam.yaw += d * (1 - Math.exp(-tune.cam_turn_follow * dt)); cam.prevYaw = cam.yaw - (cam.yaw - cam.prevYaw);
-  }
+  // The view swings round behind the run gently: nothing inside the dead zone, then a damped
+  // turn with a speed limit, so a sharp corner never whips the screen.
+  let d = e.speed > 0.5 ? Math.atan2(e.heading.x, e.heading.z) - cam.yaw : 0;
+  while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  const dz = rad(tune.cam_turn_deadzone);
+  d = Math.abs(d) <= dz ? 0 : d - Math.sign(d) * dz;
+  const st = Math.max(0.02, tune.cam_turn_smooth), om = 2 / st, x = om * dt;
+  const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), maxV = rad(tune.cam_turn_max);
+  const change = Math.max(-maxV * st, Math.min(maxV * st, -d)); // critically damped spring toward the run
+  const tmp = (cam.yawVel + om * change) * dt;
+  cam.yawVel = (cam.yawVel - om * tmp) * ex;
+  cam.yaw = cam.yaw + d + (change + tmp) * ex - (d + change);
   const k = 1 - Math.exp(-tune.cam_slide_follow * dt);
   cam.focus.x += (centerX(e) - cam.focus.x) * k; cam.focus.z += (centerZ(e) - cam.focus.z) * k;
   cam.shake = Math.max(0, cam.shake - dt); cam.t += dt;

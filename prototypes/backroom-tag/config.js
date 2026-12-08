@@ -55,7 +55,9 @@ window.CONFIG = {
   cam_distance: { value: 5.2, min: 2, max: 10, step: 0.1 },       // m, 뒤로 떨어진 거리 (고정)
   cam_height: { value: 2.15, min: 1, max: 2.9, step: 0.05 },      // m, 높이 (고정)
   cam_look_height: { value: 1.35, min: 0.5, max: 2.5, step: 0.05 }, // m, 바라보는 높이 (고정)
-  cam_turn_follow: { value: 8, min: 0.5, max: 15, step: 0.5 },  // 캐릭터 뒤로 돌아가는 빠르기
+  cam_turn_smooth: { value: 0.45, min: 0.05, max: 2, step: 0.05 },  // s, 캐릭터 뒤로 돌아가는 데 걸리는 시간 (클수록 느리고 부드러움)
+  cam_turn_max: { value: 130, min: 20, max: 720, step: 10 },      // deg/s, 화면이 도는 속도 상한
+  cam_turn_deadzone: { value: 10, min: 0, max: 60, step: 1 },     // deg, 이만큼 어긋날 때까지는 돌지 않음
   cam_slide_follow: { value: 5, min: 0.5, max: 20, step: 0.5 },   // 순간이동 뒤 미끄러져 따라가는 빠르기
   fov: { value: 72, min: 50, max: 100, step: 1 },                 // deg
   shake_amp: { value: 0.16, min: 0, max: 0.6, step: 0.01 },       // m, 순간이동 흔들림 세기

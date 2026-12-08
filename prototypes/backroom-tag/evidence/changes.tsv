@@ -1,2 +1,3 @@
 iteration 1	벽 위 자유 이동(앞뒤, 위아래, 위 끝에서 천장으로, 아래 끝에서 바닥으로), 벽에서 스페이스는 맞은편 벽(벽 쪽 키를 누르면 천장), 카메라 회전 추종 4.5 → 8	errors: none	evidence/iteration-1-ArrowRight.png evidence/iteration-1-ArrowLeft.png
 iteration 2	같은 면(바닥, 같은 벽, 천장)에 있을 때만 잡힘. CPU 프레데터는 푸드의 면으로 따라 옮기고, CPU 푸드는 프레데터와 다른 면으로 피함	errors: none	evidence/iteration-2-play.png evidence/iteration-2-idle.png
+iteration 3	카메라 회전: 지수 추종(cam_turn_follow 8) → 감쇠 회전(cam_turn_smooth 0.45초, 상한 cam_turn_max 130도/초, 무반응 구간 cam_turn_deadzone 10도)	errors: none	evidence/iteration-3-play.png
