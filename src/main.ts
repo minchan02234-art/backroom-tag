@@ -800,7 +800,10 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
     },
   },
   pause: {
-    update() { if (pressed('KeyP') || pressed('Escape')) scene = 'play'; },
+    update() {
+      if (pressed('KeyP') || pressed('Escape')) scene = 'play';
+      else if (pressed('KeyT')) { reset(); scene = 'title'; } // back to the lobby (the title): the match is dropped
+    },
     draw() { scenes.play.draw(); },
   },
   results: {
@@ -877,6 +880,8 @@ function drawUI(): void {
 document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => { if (isDiff(b.dataset.diff ?? null)) difficulty = b.dataset.diff as Diff; b.blur(); }));
 $('startBtn').addEventListener('click', () => { if (scene === 'title') startMatch(); });
 $('againBtn').addEventListener('click', () => { if (scene === 'results') startMatch(); });
+$('resumeBtn').addEventListener('click', e => { if (scene === 'pause') scene = 'play'; (e.currentTarget as HTMLElement).blur(); });
+$('quitBtn').addEventListener('click', e => { if (scene === 'pause') { reset(); scene = 'title'; } (e.currentTarget as HTMLElement).blur(); });
 $('toTitleBtn').addEventListener('click', () => { if (scene === 'results') { reset(); scene = 'title'; } });
 addEventListener('tune', () => { if (scene === 'title') reset(); }); // the tweak panel moved a value: the map is read again
 
