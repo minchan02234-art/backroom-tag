@@ -1,0 +1,14 @@
+백룸풍	노란 줄무늬 벽지, 카펫 바닥, 격자 천장 타일과 형광등 패널로 된 복도 (index.html 텍스처 texWall/texFloor/texCeil/texLight)	evidence/play.png
+3D	three.js WebGL 3D 장면	evidence/play.png
+three.js	vendor/three.js 0.186.1 로 렌더	evidence/play.png
+수평을 유지하는 3인칭	캐릭터 등 뒤에서 따라가는 카메라, 높이와 거리 고정 (scenes.play.draw)	evidence/play.png
+화면 기울임은 없다	카메라는 lookAt 만 쓰고 roll 을 주지 않음, 흔들림도 평행 이동뿐 (scenes.play.draw)	evidence/play.png
+노란 벽지	바랜 노란 줄무늬 벽지 텍스처 texWall	evidence/play.png
+굵은 기둥	복도 사이 4 m 두께의 사각 기둥 덩어리 (buildWorldMeshes)	evidence/play.png
+형광등 천장	천장 타일과 네 줄 형광등 패널 (texCeil, texLight)	evidence/play.png
+각진 단색 사람 모양	얼굴 없는 각기둥 조합의 플랫 셰이딩 단색 인물 (buildFigure)	evidence/figures.png
+빨강, 조금 더 큼	프레데터는 빨강, predator_scale 1.2	evidence/figures.png
+흰색	푸드는 흰색	evidence/figures.png
+캔버스가 아니라 HTML	타이틀, 역할 발표, 일시 정지, 결과 화면은 HTML 레이어 (#title #intro #pause #results)	index.html
+카메라는 고정	카메라 높이와 거리는 고정, 순간이동은 미끄러지듯 따라감 (cam_height, cam_distance, cam_slide_follow)	evidence/play.png
+흔들림	순간이동 때 shake_amp, shake_time 만큼 카메라 흔들림 (doTeleport, scenes.play.draw)	index.html

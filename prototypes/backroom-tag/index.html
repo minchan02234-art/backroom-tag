@@ -1,0 +1,936 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: 표면을 오가는 순간이동 추격이 3분 동안 긴장감 있게 이어지는가? -->
+<!-- Date: 2026-12-09 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>백룸 태그</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1608; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; color: #f6f3e6;
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  canvas { display: block; }
+  #stage { position: fixed; inset: 0; }
+  .layer { position: fixed; inset: 0; display: none; }
+  .layer.on { display: flex; }
+
+  /* HUD: the clock and the three lives, nothing else */
+  #hud { pointer-events: none; }
+  #clock { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%);
+    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 0.6vh 3.2vh;
+    font-size: 6vh; font-weight: 800; letter-spacing: 0.06em; }
+  #lives { position: absolute; top: 3.4vh; right: 3vw; display: flex; align-items: center; gap: 1.6vh;
+    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 1.2vh 2.4vh; }
+  #lives b { font-size: 3.4vh; letter-spacing: 0.12em; margin-right: 1vh; }
+  .pip { width: 3.6vh; height: 3.6vh; border-radius: 50%; box-sizing: border-box;
+    border: 0.4vh solid #8a877c; }
+  .pip.full { background: #f6f3e6; border-color: #f6f3e6; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.15), rgba(160, 10, 5, 0.85)); }
+
+  /* Title, role call, pause, results: HTML over the scene */
+  .screen { flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: rgba(22, 19, 8, 0.78); }
+  .screen h1 { font-size: 11vh; margin: 0 0 1vh; letter-spacing: 0.08em; color: #f1dc7a;
+    text-shadow: 0 0.6vh 0 #5b4d16; }
+  .screen h2 { font-size: 8vh; margin: 0 0 1.5vh; }
+  .screen p { font-size: 2.9vh; margin: 0.6vh 0; color: #e9e3c8; }
+  .screen .dim { color: #b9b08a; font-size: 2.4vh; }
+  .row { display: flex; gap: 1.6vh; margin: 2.4vh 0 1vh; justify-content: center; }
+  button { font: inherit; font-size: 3vh; font-weight: 700; color: #f6f3e6; cursor: pointer;
+    background: #3a331a; border: 0.35vh solid #7d6f33; border-radius: 1vh; padding: 1.1vh 3vh; }
+  button.sel { background: #f1dc7a; color: #2a2408; border-color: #f1dc7a; }
+  button.go { background: #d42a22; border-color: #d42a22; font-size: 3.6vh; padding: 1.4vh 5vh; margin-top: 2vh; }
+  .keys { margin-top: 2.5vh; display: grid; grid-template-columns: auto auto; gap: 0.8vh 2.4vh;
+    text-align: left; font-size: 2.6vh; }
+  .keys span:nth-child(odd) { color: #f1dc7a; font-weight: 700; text-align: right; }
+  #intro { background: rgba(22, 19, 8, 0.45); pointer-events: none; }
+  #intro h2 { font-size: 9vh; text-shadow: 0 0.5vh 0 rgba(0, 0, 0, 0.5); }
+  .pred { color: #ff5a4e; } .food { color: #ffffff; }
+  #labels { align-items: flex-end; justify-content: center; gap: 24vw; padding-bottom: 8vh;
+    font-size: 4.5vh; font-weight: 800; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="hud" class="layer">
+  <div id="clock">3:00</div>
+  <div id="lives"><b>FOOD</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
+</div>
+<div id="flash"></div>
+
+<div id="title" class="layer screen">
+  <h1>백룸 태그</h1>
+  <p>바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>
+  <p class="dim">역할은 시작할 때 무작위로 정해집니다 · 상대는 CPU</p>
+  <div class="row" id="diffs">
+    <button data-diff="easy">쉬움</button>
+    <button data-diff="mid">중간</button>
+    <button data-diff="hard">어려움</button>
+  </div>
+  <p class="dim">CPU 난이도: ← → 로 고르기</p>
+  <div class="keys">
+    <span>W A S D / 방향키</span><span>이동</span>
+    <span>스페이스</span><span>가까운 벽으로 순간이동 · 벽에서는 천장으로 · 천장에서는 바닥으로</span>
+    <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동 (벽에서는 맞은편 벽)</span>
+    <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
+    <span>P</span><span>일시 정지</span>
+  </div>
+  <button class="go" id="startBtn">Enter 로 시작</button>
+</div>
+
+<div id="intro" class="layer screen">
+  <h2 id="introRole"></h2>
+  <p id="introGoal"></p>
+</div>
+
+<div id="pause" class="layer screen">
+  <h2>일시 정지</h2>
+  <p>P 를 누르면 계속합니다</p>
+</div>
+
+<div id="results" class="layer screen">
+  <h2 id="resHead"></h2>
+  <p id="resWhy"></p>
+  <p class="dim" id="resStat"></p>
+  <div class="row">
+    <button class="go" id="againBtn">Enter 로 다시 하기</button>
+  </div>
+  <button id="toTitleBtn">T: 타이틀로</button>
+</div>
+
+<div id="labels" class="layer"><span class="pred">프레데터</span><span class="food">푸드</span></div>
+
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script>
+'use strict';
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+const V3 = THREE.Vector3;
+const $ = id => document.getElementById(id);
+
+// ---- Screen ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: !CHEAP });
+renderer.setPixelRatio(CHEAP ? 0.5 : Math.min(devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = false;
+$('stage').appendChild(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 200);
+const scene3 = new THREE.Scene();
+scene3.background = new THREE.Color(0x2b2510);
+function fit() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', fit); fit();
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+addEventListener('keydown', e => {
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('blur', () => down.clear());
+let padA = false, padAEdge = false, padX = 0, padY = 0;
+function readPad() { // one stick and one button
+  padAEdge = false; padX = 0; padY = 0;
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gp of pads) {
+    if (!gp) continue;
+    const a = !!(gp.buttons[0] && gp.buttons[0].pressed);
+    if (a && !padA) padAEdge = true;
+    padA = a; padX = gp.axes[0] || 0; padY = -(gp.axes[1] || 0);
+    return;
+  }
+  padA = false;
+}
+
+// ---- Drawn textures (the look: faded yellow wallpaper, carpet, ceiling tiles, tube lights) ----
+function hash(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); } // art only, not gameplay
+function canvasTex(w, h, paint, rx, ry) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 1, ry || 1);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = CHEAP ? 1 : 4;
+  return t;
+}
+const texWall = canvasTex(256, 512, (g, w, h) => { // 1.5 m wide, full wall height
+  g.fillStyle = '#c9b25a'; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 32) { // wallpaper stripes
+    g.fillStyle = 'rgba(120,98,30,0.16)'; g.fillRect(x, 0, 14, h);
+    g.fillStyle = 'rgba(255,240,170,0.10)'; g.fillRect(x + 14, 0, 2, h);
+  }
+  g.strokeStyle = 'rgba(110,90,28,0.28)'; g.lineWidth = 2; // small chevrons
+  for (let y = 10; y < h; y += 28) for (let x = 0; x < w; x += 32) {
+    g.beginPath(); g.moveTo(x + 18, y + 8); g.lineTo(x + 24, y); g.lineTo(x + 30, y + 8); g.stroke();
+  }
+  for (let i = 0; i < 2600; i++) { // age speckle
+    g.fillStyle = `rgba(${hash(i) > 0.5 ? '70,55,10' : '255,245,190'},${0.04 + hash(i + 9) * 0.06})`;
+    g.fillRect(hash(i * 3.1) * w, hash(i * 7.7) * h, 2, 2);
+  }
+  const top = g.createLinearGradient(0, 0, 0, h);
+  top.addColorStop(0, 'rgba(60,45,5,0.20)'); top.addColorStop(0.25, 'rgba(0,0,0,0)');
+  top.addColorStop(0.8, 'rgba(0,0,0,0)'); top.addColorStop(1, 'rgba(60,45,5,0.32)');
+  g.fillStyle = top; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#6d5c26'; g.fillRect(0, h - 18, w, 18); // skirting board
+  g.fillStyle = '#8a7636'; g.fillRect(0, h - 18, w, 3);
+});
+const texFloor = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#a8975a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) {
+    const v = hash(i * 1.7);
+    g.fillStyle = v > 0.5 ? `rgba(70,58,24,${0.10 + hash(i) * 0.14})` : `rgba(220,205,140,${0.06 + hash(i) * 0.10})`;
+    g.fillRect(hash(i * 5.3) * w, hash(i * 2.9) * h, 2, 2);
+  }
+});
+const texCeil = canvasTex(256, 256, (g, w, h) => { // 2 x 2 tiles of 0.6 m
+  g.fillStyle = '#cfc692'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(90,80,40,${0.05 + hash(i) * 0.08})`; g.fillRect(hash(i * 3.3) * w, hash(i * 6.1) * h, 2, 2); }
+  g.strokeStyle = '#8f8452'; g.lineWidth = 4;
+  for (let k = 0; k <= 2; k++) { g.beginPath(); g.moveTo(k * 128, 0); g.lineTo(k * 128, h); g.moveTo(0, k * 128); g.lineTo(w, k * 128); g.stroke(); }
+});
+const texLight = canvasTex(128, 64, (g, w, h) => { // a panel of four fluorescent tubes
+  g.fillStyle = '#55502f'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 4; k++) { g.fillStyle = '#fffdf0'; g.fillRect(12 + k * 28, 6, 18, h - 12); g.fillStyle = '#ffffff'; g.fillRect(17 + k * 28, 8, 8, h - 16); }
+});
+const texBlob = canvasTex(64, 64, (g, w, h) => {
+  const r = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+  r.addColorStop(0, 'rgba(20,14,0,0.55)'); r.addColorStop(1, 'rgba(20,14,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+});
+const matWall = new THREE.MeshLambertMaterial({ map: texWall });
+const matFloor = new THREE.MeshLambertMaterial({ map: texFloor });
+const matCeil = new THREE.MeshLambertMaterial({ map: texCeil });
+const matLight = new THREE.MeshBasicMaterial({ map: texLight });
+
+scene3.add(new THREE.AmbientLight(0xfff1c0, 1.15));
+scene3.add(new THREE.HemisphereLight(0xfff7d6, 0x7a6a2c, 0.9));
+const sun = new THREE.DirectionalLight(0xfff6dc, 0.9); sun.position.set(0.35, 1, 0.22); scene3.add(sun);
+
+// ---- The map: a lattice of corridors between thick pillar blocks, made once per match ----
+// Nodes are the crossings (grid_size+1 a side). Every crossing keeps at least two ways out and
+// the whole map stays connected, so there is never a dead end.
+let world = null, worldGroup = null;
+function buildWorld() {
+  const N = tune.grid_size, cell = tune.cell_size, cw = Math.min(tune.corridor_width, cell - 1), H = tune.ceiling_height;
+  const M = N + 1, size = N * cell + cw;
+  const w = { N, M, cell, cw, H, size, openH: new Array(N * M).fill(true), openV: new Array(M * N).fill(true), adj: [] };
+  const segs = [];
+  for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) segs.push({ h: true, idx: i + j * N, a: i + j * M, b: i + 1 + j * M });
+  for (let j = 0; j < N; j++) for (let i = 0; i < M; i++) segs.push({ h: false, idx: i + j * M, a: i + j * M, b: i + (j + 1) * M });
+  const deg = new Array(M * M).fill(0);
+  for (const s of segs) { deg[s.a]++; deg[s.b]++; }
+  const isOpen = s => (s.h ? w.openH : w.openV)[s.idx];
+  const setOpen = (s, v) => { (s.h ? w.openH : w.openV)[s.idx] = v; };
+  const connected = () => {
+    const seen = new Array(M * M).fill(false); const q = [0]; seen[0] = true; let n = 1;
+    const nb = new Array(M * M).fill(0).map(() => []);
+    for (const s of segs) if (isOpen(s)) { nb[s.a].push(s.b); nb[s.b].push(s.a); }
+    while (q.length) { const k = q.pop(); for (const o of nb[k]) if (!seen[o]) { seen[o] = true; n++; q.push(o); } }
+    return n === M * M;
+  };
+  for (let i = segs.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [segs[i], segs[j]] = [segs[j], segs[i]]; }
+  for (const s of segs) {
+    if (rng() >= tune.merge_chance) continue;
+    if (deg[s.a] <= 2 || deg[s.b] <= 2) continue;
+    setOpen(s, false);
+    if (connected()) { deg[s.a]--; deg[s.b]--; } else setOpen(s, true);
+  }
+  for (let k = 0; k < M * M; k++) w.adj.push([]);
+  for (const s of segs) if (isOpen(s)) { w.adj[s.a].push(s.b); w.adj[s.b].push(s.a); }
+  w.segs = segs; w.isOpen = isOpen;
+  world = w;
+  buildWorldMeshes();
+}
+function solid(x, z) {
+  const w = world;
+  if (x < 0 || z < 0 || x >= w.size || z >= w.size) return true;
+  const i = Math.floor(x / w.cell), j = Math.floor(z / w.cell);
+  const nx = x - i * w.cell < w.cw, nz = z - j * w.cell < w.cw;
+  if (nx && nz) return false;
+  if (!nx && !nz) return true;
+  if (nx) return !w.openV[i + j * w.M];
+  return !w.openH[i + j * w.N];
+}
+function nodeX(k) { return (k % world.M) * world.cell + world.cw / 2; }
+function nodeZ(k) { return Math.floor(k / world.M) * world.cell + world.cw / 2; }
+function endpoints(x, z) { // the crossings this spot hangs off, each with its distance
+  const w = world;
+  const i = Math.max(0, Math.min(w.N, Math.floor(x / w.cell))), j = Math.max(0, Math.min(w.N, Math.floor(z / w.cell)));
+  const nx = x - i * w.cell < w.cw, nz = z - j * w.cell < w.cw;
+  const ks = [i + j * w.M];
+  if (nx && !nz && j < w.N) ks.push(i + (j + 1) * w.M);
+  else if (!nx && nz && i < w.N) ks.push(i + 1 + j * w.M);
+  return ks.map(k => [k, Math.hypot(x - nodeX(k), z - nodeZ(k))]);
+}
+function distField(x, z) { // walking distance from this spot to every crossing
+  const w = world, d = new Array(w.M * w.M).fill(Infinity), q = [];
+  for (const [k, dist] of endpoints(x, z)) { d[k] = dist; q.push(k); }
+  while (q.length) {
+    const k = q.shift();
+    for (const o of w.adj[k]) if (d[k] + w.cell < d[o] - 1e-6) { d[o] = d[k] + w.cell; q.push(o); }
+  }
+  return d;
+}
+function los(x1, z1, x2, z2) {
+  const d = Math.hypot(x2 - x1, z2 - z1), n = Math.ceil(d / 0.3);
+  for (let i = 1; i < n; i++) { const t = i / n; if (solid(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t)) return false; }
+  return true;
+}
+function wallBox(x0, z0, x1, z1) {
+  const w = x1 - x0, d = z1 - z0, H = world.H;
+  const g = new THREE.BoxGeometry(w, H, d);
+  const uv = g.attributes.uv; // wallpaper: 1.5 m a repeat, one repeat up the wall
+  for (let f = 0; f < 6; f++) {
+    const span = f < 2 ? d : w;
+    for (let v = 0; v < 4; v++) uv.setX(f * 4 + v, uv.getX(f * 4 + v) * span / 1.5);
+  }
+  const m = new THREE.Mesh(g, matWall); m.position.set((x0 + x1) / 2, H / 2, (z0 + z1) / 2);
+  return m;
+}
+function buildWorldMeshes() {
+  if (worldGroup) { scene3.remove(worldGroup); worldGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  const w = world, g = new THREE.Group(), S = w.size, T = 2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matFloor);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(S / 2, 0, S / 2); g.add(floor);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(S, S), matCeil);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, w.H, S / 2); g.add(ceil);
+  texFloor.repeat.set(S / 2, S / 2); texCeil.repeat.set(S / 1.2, S / 1.2);
+  g.add(wallBox(-T, -T, S + T, 0), wallBox(-T, S, S + T, S + T), wallBox(-T, 0, 0, S), wallBox(S, 0, S + T, S));
+  for (let j = 0; j < w.N; j++) for (let i = 0; i < w.N; i++)
+    g.add(wallBox(i * w.cell + w.cw, j * w.cell + w.cw, (i + 1) * w.cell, (j + 1) * w.cell));
+  const lights = [];
+  for (let k = 0; k < w.M * w.M; k++) lights.push([nodeX(k), nodeZ(k), 0]);
+  for (const s of w.segs) {
+    const ax = nodeX(s.a), az = nodeZ(s.a), bx = nodeX(s.b), bz = nodeZ(s.b);
+    if (w.isOpen(s)) lights.push([(ax + bx) / 2, (az + bz) / 2, s.h ? 1 : 0]);
+    else if (s.h) g.add(wallBox(ax + w.cw / 2, az - w.cw / 2, bx - w.cw / 2, az + w.cw / 2));
+    else g.add(wallBox(ax - w.cw / 2, az + w.cw / 2, ax + w.cw / 2, bz - w.cw / 2));
+  }
+  const panel = new THREE.PlaneGeometry(1.2, 0.6); panel.rotateX(Math.PI / 2);
+  const inst = new THREE.InstancedMesh(panel, matLight, lights.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new V3(0, 1, 0), one = new V3(1, 1, 1);
+  lights.forEach((l, i) => {
+    q.setFromAxisAngle(up, l[2] ? Math.PI / 2 : 0);
+    m4.compose(new V3(l[0], w.H - 0.02, l[1]), q, one); inst.setMatrixAt(i, m4);
+  });
+  g.add(inst);
+  scene3.add(g); worldGroup = g;
+}
+
+// ---- Figures: faceless, faceted, one flat colour each; drawn from tapered prisms ----
+// The predator is broad, long-armed and hunched with a wedge head; the food is slim and upright.
+function limb(mat, rTop, rBot, len, sides) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, sides), mat);
+  m.position.y = -len / 2; return m;
+}
+function buildFigure(kind, mat) {
+  const P = kind === 'predator';
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const legLen = 0.42, hipY = 0.86;
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(P ? 0.17 : 0.14, 0.11, 0.2, 5), mat);
+  pelvis.position.y = hipY + 0.02; pelvis.scale.z = 0.7; body.add(pelvis);
+  const chest = new THREE.Group(); chest.position.y = hipY + 0.1; body.add(chest);
+  chest.rotation.x = P ? 0.32 : 0.08; // the hunch
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(P ? 0.27 : 0.19, P ? 0.15 : 0.13, 0.5, P ? 4 : 5), mat);
+  torso.position.y = 0.25; torso.scale.z = P ? 0.62 : 0.6; chest.add(torso);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.1, 4), mat); neck.position.y = 0.54; chest.add(neck);
+  const head = P ? new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), mat) : new THREE.Mesh(new THREE.IcosahedronGeometry(0.125, 0), mat);
+  head.position.y = P ? 0.7 : 0.69; head.scale.set(P ? 0.8 : 0.88, P ? 1.25 : 1.15, P ? 1.05 : 0.95);
+  if (P) head.rotation.x = 0.25;
+  chest.add(head);
+  const parts = { body, chest };
+  for (const s of [-1, 1]) {
+    const hip = new THREE.Group(); hip.position.set(s * 0.085, hipY, 0); body.add(hip);
+    hip.add(limb(mat, 0.078, 0.055, legLen, 4));
+    const knee = new THREE.Group(); knee.position.y = -legLen; hip.add(knee);
+    knee.add(limb(mat, 0.055, 0.038, legLen + 0.02, 4));
+    const armLen = P ? 0.38 : 0.29, sh = new THREE.Group();
+    sh.position.set(s * (P ? 0.31 : 0.23), 0.46, 0); sh.rotation.z = s * (P ? 0.2 : 0.1); chest.add(sh);
+    sh.add(limb(mat, P ? 0.06 : 0.05, 0.042, armLen, 4));
+    const elbow = new THREE.Group(); elbow.position.y = -armLen; sh.add(elbow);
+    elbow.add(limb(mat, 0.042, P ? 0.05 : 0.03, armLen, 4)); // the predator's forearm flares to a blunt wedge
+    parts[s < 0 ? 'hipL' : 'hipR'] = hip; parts[s < 0 ? 'kneeL' : 'kneeR'] = knee;
+    parts[s < 0 ? 'shL' : 'shR'] = sh; parts[s < 0 ? 'elbL' : 'elbR'] = elbow;
+  }
+  g.userData.parts = parts;
+  return g;
+}
+function poseFigure(g, phase, amount) { // a run cycle; amount 0 stands still
+  const p = g.userData.parts, s = Math.sin(phase) * amount, c = Math.cos(phase) * amount;
+  p.hipL.rotation.x = -s * 0.95; p.hipR.rotation.x = s * 0.95;
+  p.kneeL.rotation.x = 0.15 + Math.max(0, c) * 1.3; p.kneeR.rotation.x = 0.15 + Math.max(0, -c) * 1.3;
+  p.shL.rotation.x = s * 0.9; p.shR.rotation.x = -s * 0.9;
+  p.elbL.rotation.x = -0.35 - amount * 0.9; p.elbR.rotation.x = -0.35 - amount * 0.9;
+  p.body.position.y = Math.abs(c) * 0.04 * amount;
+}
+function copyPose(dst, src) {
+  const a = dst.userData.parts, b = src.userData.parts;
+  for (const k in a) { a[k].rotation.copy(b[k].rotation); a[k].position.copy(b[k].position); }
+  dst.position.copy(src.position); dst.quaternion.copy(src.quaternion); dst.scale.copy(src.scale);
+}
+const COLORS = { predator: 0xd42a22, food: 0xf3f1ea };
+
+// ---- Runners ----------------------------------------------------------------------------
+const UP = new V3(0, 1, 0);
+function makeRunner(role, isCpu) {
+  const s = role === 'predator' ? tune.predator_scale : 1;
+  const mat = new THREE.MeshPhongMaterial({ color: COLORS[role], flatShading: true, shininess: 6, specular: 0x222222 });
+  const ghostMat = new THREE.MeshBasicMaterial({ color: COLORS[role], transparent: true, opacity: 0, depthWrite: false });
+  const mesh = buildFigure(role, mat), ghost = buildFigure(role, ghostMat);
+  mesh.scale.setScalar(s); ghost.visible = false;
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2;
+  actors.add(mesh, ghost, blob);
+  const e = {
+    role, isCpu, scale: s, h: tune.body_height * s, r: tune.body_radius * s,
+    feet: new V3(), prev: new V3(), n: new V3(0, 1, 0), surf: 'floor', heading: new V3(0, 0, 1),
+    speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
+    input: { dir: new V3(), hint: new V3(), tp: false },
+    ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
+  };
+  // what draws the runner stays out of the state a check reads
+  for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
+    Object.defineProperty(e, k, { value: v, enumerable: false });
+  return e;
+}
+const actors = new THREE.Group(); scene3.add(actors);
+function bodySegment(e, a, b) { // the capsule's axis, feet to head along the surface normal
+  a.copy(e.feet).addScaledVector(e.n, e.r); b.copy(e.feet).addScaledVector(e.n, e.h - e.r);
+}
+function segDist(p1, q1, p2, q2) { // closest distance between two segments
+  const d1 = _a.subVectors(q1, p1), d2 = _b.subVectors(q2, p2), r = _c.subVectors(p1, p2);
+  const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
+  let s, t;
+  if (a <= 1e-9 && e <= 1e-9) return r.length();
+  if (a <= 1e-9) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
+  else {
+    const c = d1.dot(r);
+    if (e <= 1e-9) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
+    else {
+      const b = d1.dot(d2), den = a * e - b * b;
+      s = den > 1e-9 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
+      else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
+    }
+  }
+  return _d.copy(p1).addScaledVector(d1, s).sub(_e.copy(p2).addScaledVector(d2, t)).length();
+}
+const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3();
+const _p1 = new V3(), _q1 = new V3(), _p2 = new V3(), _q2 = new V3(), _n = new V3(), _f = new V3();
+function bodyGap(a, b) { bodySegment(a, _p1, _q1); bodySegment(b, _p2, _q2); return segDist(_p1, _q1, _p2, _q2) - a.r - b.r; }
+function planGap(e, plan, other) { // the gap to the other body if e stood where the plan lands
+  _n.set(plan.nx, plan.ny, plan.nz); _f.set(plan.x, plan.y, plan.z);
+  _p1.copy(_f).addScaledVector(_n, e.r); _q1.copy(_f).addScaledVector(_n, e.h - e.r);
+  bodySegment(other, _p2, _q2);
+  return segDist(_p1, _q1, _p2, _q2) - e.r - other.r;
+}
+function centerX(e) { return e.surf === 'wall' ? e.feet.x + e.n.x * e.h / 2 : e.feet.x; }
+function centerZ(e) { return e.surf === 'wall' ? e.feet.z + e.n.z * e.h / 2 : e.feet.z; }
+
+function blocked(x, z, r) { return solid(x - r, z - r) || solid(x + r, z - r) || solid(x - r, z + r) || solid(x + r, z + r); }
+function moveXZ(e, dx, dz) {
+  const r = e.r + 0.05; let x = e.feet.x + dx, z = e.feet.z;
+  if (blocked(x, z, r)) x = e.feet.x;
+  z += dz; if (blocked(x, z, r)) z = e.feet.z;
+  e.feet.x = x; e.feet.z = z;
+}
+function rayWall(x, z, dx, dz, max) { // distance to the first wall face along an axis, or -1
+  for (let t = 0.1; t <= max + 0.1; t += 0.1) {
+    if (solid(x + dx * t, z + dz * t)) {
+      let a = t - 0.1, b = t;
+      for (let i = 0; i < 7; i++) { const m = (a + b) / 2; if (solid(x + dx * m, z + dz * m)) b = m; else a = m; }
+      return a;
+    }
+  }
+  return -1;
+}
+const AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// Where the one button takes you. Floor: the nearest wall (or the wall on the side you hold).
+// Wall: up to the ceiling (or, holding away from the wall, across to the facing wall).
+// Ceiling: down to the floor (or the wall on the side you hold).
+function planTeleport(e, hint) {
+  const R = tune.tp_range, H = world.H, wy = Math.min(tune.wall_run_height, H - 0.5), f = e.feet;
+  if (e.surf === 'wall') {
+    if (hint.x * e.n.x + hint.z * e.n.z > 0.5) {
+      const t = rayWall(f.x + e.n.x * 0.05, f.z + e.n.z * 0.05, e.n.x, e.n.z, R);
+      if (t > e.r * 2) return { surf: 'wall', x: f.x + e.n.x * (t + 0.03), y: wy, z: f.z + e.n.z * (t + 0.03), nx: -e.n.x, ny: 0, nz: -e.n.z };
+    }
+    return { surf: 'ceil', x: f.x + e.n.x * (e.r + 0.3), y: H, z: f.z + e.n.z * (e.r + 0.3), nx: 0, ny: -1, nz: 0 };
+  }
+  let near = null, side = null;
+  for (const [ax, az] of AXES) {
+    const t = rayWall(f.x, f.z, ax, az, R);
+    if (t < 0) continue;
+    const p = { surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t };
+    if (!near || t < near.t) near = p;
+    if (hint.x * ax + hint.z * az > 0.5 && (!side || t < side.t)) side = p;
+  }
+  if (side) return side;
+  if (e.surf === 'ceil') return { surf: 'floor', x: f.x, y: 0, z: f.z, nx: 0, ny: 1, nz: 0 };
+  return near;
+}
+function doTeleport(e, plan) {
+  if (tune.afterimage_time > 0) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; e.ghostT = tune.afterimage_time; }
+  e.feet.set(plan.x, plan.y, plan.z); e.n.set(plan.nx, plan.ny, plan.nz); e.surf = plan.surf; e.vy = 0;
+  if (plan.surf === 'wall') {
+    const tx = -plan.nz, tz = plan.nx;
+    let s = e.input.dir.x * tx + e.input.dir.z * tz; // run the way you are pushing; with no push, the way you were going
+    if (Math.abs(s) < 0.3) s = e.heading.x * tx + e.heading.z * tz;
+    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg);
+  }
+  e.prev.copy(e.feet);
+  e.cd = e.role === 'predator' ? tune.predator_tp_cooldown : tune.food_tp_cooldown; // counted from touching the new surface
+  e.lock = tune.tp_lock_time;
+  e.flow = Math.min(tune.flow_max, e.flow + tune.flow_gain);
+  targetQuat(e, e.vq);
+  if (e === state.player) cam.shake = tune.shake_time;
+  events.push({ t: state.t, type: 'teleport', who: e.role, to: plan.surf });
+}
+const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
+function targetQuat(e, out) {
+  _fw.copy(e.heading).addScaledVector(e.n, -e.heading.dot(e.n));
+  if (_fw.lengthSq() < 1e-6) _fw.set(1, 0, 0); _fw.normalize();
+  _r.crossVectors(e.n, _fw);
+  _mx.makeBasis(_r, e.n, _fw); out.setFromRotationMatrix(_mx);
+}
+const rad = d => d * Math.PI / 180;
+function approach(v, target, up, dn, dt) { return v < target ? Math.min(target, v + up * dt) : Math.max(target, v - dn * dt); }
+function updateRunner(e, dt) {
+  const P = e.role === 'predator';
+  e.prev.copy(e.feet);
+  e.cd = Math.max(0, e.cd - dt); e.lock = Math.max(0, e.lock - dt);
+  e.flow = Math.max(1, e.flow - tune.flow_decay * dt);
+  if (e.input.tp && e.cd <= 0) { const plan = planTeleport(e, e.input.hint); if (plan) doTeleport(e, plan); }
+  e.input.tp = false;
+  const cpuMul = e.isCpu ? tune['cpu_' + difficulty + '_speed'] : 1;
+  const base = (P ? tune.predator_speed : tune.food_speed) * e.flow * cpuMul;
+  const d = e.input.dir, len = Math.min(1, Math.hypot(d.x, d.z));
+  if (e.surf === 'wall') {
+    const tx = -e.n.z, tz = e.n.x, s = d.x * tx + d.z * tz;
+    const cur = e.heading.x * tx + e.heading.z * tz < 0 ? -1 : 1;
+    let target = 0;
+    if (Math.abs(s) > 0.3) {
+      const want = s < 0 ? -1 : 1;
+      if (want !== cur) { if (e.lock <= 0) { e.heading.set(tx * want, 0, tz * want); e.speed = 0; } }
+      else target = base;
+    }
+    e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
+    const step = e.speed * dt, hx = e.heading.x, hz = e.heading.z;
+    const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
+    if (solid(nx + hx * e.r + e.n.x * 0.25, nz + hz * e.r + e.n.z * 0.25)) {
+      // an inside corner: carry on along the wall that faces us
+      let t = 0; while (t < 2 && !solid(e.feet.x + e.n.x * 0.25 + hx * t, e.feet.z + e.n.z * 0.25 + hz * t)) t += 0.02;
+      const ox = e.n.x, oz = e.n.z, off = e.r + 0.15;
+      e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
+      e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz);
+    } else if (!solid(nx - e.n.x * 0.2, nz - e.n.z * 0.2)) {
+      // the wall ended: drop to the floor, keeping the run
+      e.feet.x = nx + e.n.x * e.h / 2; e.feet.z = nz + e.n.z * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
+      e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
+    } else { e.feet.x = nx; e.feet.z = nz; }
+  } else {
+    let target = 0;
+    if (len > 0.1) {
+      const ang = Math.atan2(e.heading.x * d.z - e.heading.z * d.x, e.heading.x * d.x + e.heading.z * d.z); // heading -> wish
+      const rate = rad(P ? tune.predator_turn_rate : tune.food_turn_rate) * (e.lock > 0 ? tune.tp_lock_turn : 1);
+      const turn = Math.max(-rate * dt, Math.min(rate * dt, ang));
+      const c = Math.cos(turn), s = Math.sin(turn), hx = e.heading.x, hz = e.heading.z;
+      e.heading.set(hx * c - hz * s, 0, hz * c + hx * s).normalize(); // turns by +turn in the atan2 sense above
+      const mis = Math.min(1, Math.abs(ang) / (Math.PI / 2));
+      target = base * len * (1 - (P ? tune.predator_corner_slow : tune.food_corner_slow) * mis);
+    }
+    e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
+    moveXZ(e, e.heading.x * e.speed * dt, e.heading.z * e.speed * dt);
+    if (e.surf === 'air') {
+      e.vy -= tune.gravity * dt; e.feet.y += e.vy * dt;
+      if (e.feet.y <= 0) { e.feet.y = 0; e.surf = 'floor'; e.vy = 0; }
+    }
+  }
+  e.phase += e.speed * dt * 1.9 / e.scale;
+  targetQuat(e, _q); e.vq.slerp(_q, 0.35);
+  if (e.ghostT > 0) { e.ghostT -= dt; if (e.ghostT <= 0) e.ghost.visible = false; }
+}
+const _q = new THREE.Quaternion();
+
+// ---- The player's hands: move keys or the stick, and one button -------------------------
+let latch = null; // the view direction the held keys are read against, so a held turn does not spiral
+function readHuman(e) {
+  let ix = (down.has('KeyD') || down.has('ArrowRight') ? 1 : 0) - (down.has('KeyA') || down.has('ArrowLeft') ? 1 : 0);
+  let iy = (down.has('KeyW') || down.has('ArrowUp') ? 1 : 0) - (down.has('KeyS') || down.has('ArrowDown') ? 1 : 0);
+  if (Math.hypot(padX, padY) > 0.25) { ix = padX; iy = padY; }
+  e.input.tp = pressed('Space') || padAEdge;
+  const m = Math.hypot(ix, iy);
+  if (m < 0.2) { e.input.dir.set(0, 0, 0); latch = null; }
+  else {
+    const sig = Math.round(Math.atan2(ix, iy) / (Math.PI / 4));
+    if (!latch || latch.sig !== sig) latch = { sig, yaw: cam.yaw };
+    const fx = Math.sin(latch.yaw), fz = Math.cos(latch.yaw), k = m > 1 ? 1 / m : 1;
+    e.input.dir.set((fx * iy - fz * ix) * k, 0, (fz * iy + fx * ix) * k);
+  }
+  const side = Math.abs(ix) > 0.5 ? Math.sign(ix) : 0;
+  e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
+}
+
+// ---- The CPU: finds its way through the crossings, and uses the button -------------------
+const HINTS = [new V3(0, 0, 0), new V3(1, 0, 0), new V3(-1, 0, 0), new V3(0, 0, 1), new V3(0, 0, -1)];
+function cpuThink(e, other, dt) {
+  const ai = e.ai, w = world;
+  ai.timer -= dt; ai.override = Math.max(0, ai.override - dt);
+  // stuck against a corner: head for the middle of the nearest crossing for a moment
+  if (ai.has && e.speed < 0.8) { ai.stuck += dt; } else ai.stuck = 0;
+  if (ai.stuck > 0.7) {
+    ai.stuck = 0; ai.override = 0.5;
+    let best = null; for (const ep of endpoints(e.feet.x, e.feet.z)) if (!best || ep[1] < best[1]) best = ep;
+    ai.gx = nodeX(best[0]); ai.gz = nodeZ(best[0]);
+    if (e.surf === 'wall' && e.cd <= 0) ai.tp = true, ai.hint.set(0, 0, 0);
+  }
+  if (ai.timer <= 0 && ai.override <= 0) {
+    ai.timer = tune['cpu_' + difficulty + '_react'] * (0.8 + 0.4 * rng());
+    const skill = tune['cpu_' + difficulty + '_tp'], mistake = rng() < tune['cpu_' + difficulty + '_mistake'];
+    const mx = e.feet.x, mz = e.feet.z, ox = centerX(other), oz = centerZ(other);
+    const eps = endpoints(mx, mz), field = distField(other.feet.x, other.feet.z);
+    const gap = bodyGap(e, other);
+    ai.has = true;
+    if (e.role === 'predator') {
+      if (los(mx, mz, ox, oz)) { // seen: run at where the food will be
+        const lead = Math.min(0.35, gap / 12);
+        ai.gx = ox + other.heading.x * other.speed * lead; ai.gz = oz + other.heading.z * other.speed * lead;
+      } else if (eps.length === 1) {
+        const k = eps[0][0]; let best = -1, bv = Infinity;
+        for (const o of w.adj[k]) { const v = mistake ? rng() : field[o]; if (v < bv) { bv = v; best = o; } }
+        ai.gx = nodeX(best); ai.gz = nodeZ(best);
+      } else {
+        const pick = eps[0][1] + field[eps[0][0]] <= eps[1][1] + field[eps[1][0]] ? eps[0][0] : eps[1][0];
+        ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
+      }
+    } else {
+      if (eps.length === 1) {
+        const k = eps[0][0];
+        const stillGood = ai.lastK === k && ai.choice >= 0 && field[ai.choice] > w.cell * 0.75;
+        if (!stillGood) {
+          let best = -1, bv = -Infinity;
+          for (const o of w.adj[k]) {
+            let ahead = 0; for (const o2 of w.adj[o]) if (o2 !== k) ahead = Math.max(ahead, field[o2]);
+            const v = mistake ? rng() : field[o] + 0.6 * ahead + rng() * 0.5;
+            if (v > bv) { bv = v; best = o; }
+          }
+          ai.lastK = k; ai.choice = best;
+        }
+        ai.gx = nodeX(ai.choice); ai.gz = nodeZ(ai.choice);
+      } else {
+        ai.lastK = -1;
+        const pick = field[eps[0][0]] - eps[0][1] >= field[eps[1][0]] - eps[1][1] ? eps[0][0] : eps[1][0];
+        ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
+      }
+    }
+    // the button
+    if (e.cd <= 0) {
+      const gx = ai.gx - mx, gz = ai.gz - mz, gl = Math.hypot(gx, gz) || 1;
+      const stalled = e.surf === 'wall' && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
+      let chosen = null;
+      const close = e.role === 'predator' ? gap < tune.tp_range + 1 : gap < tune.cpu_dodge_distance;
+      if (close && rng() < skill) { // jump to the surface that closes (predator) or opens (food) the gap
+        let bestV = e.role === 'predator' ? gap - 0.8 : gap + 0.5;
+        for (const h of HINTS) {
+          const plan = planTeleport(e, h); if (!plan) continue;
+          const v = planGap(e, plan, other);
+          if (e.role === 'predator' ? v < bestV : v > bestV) { bestV = v; chosen = h; }
+        }
+      }
+      if (!chosen && (stalled || (!close && (e.role === 'predator' || gap > 8) && rng() < skill * 0.35))) { // keep the flow going between surfaces
+        const plan = planTeleport(e, HINTS[0]);
+        if (plan && (plan.surf !== 'wall' || Math.abs((gx * plan.nx + gz * plan.nz) / gl) < 0.45)) chosen = HINTS[0];
+      }
+      if (chosen) { ai.tp = true; ai.hint.copy(chosen); }
+    }
+  }
+  const dx = ai.gx - e.feet.x, dz = ai.gz - e.feet.z, dl = Math.hypot(dx, dz);
+  if (ai.has && dl > 0.25) e.input.dir.set(dx / dl, 0, dz / dl); else e.input.dir.set(0, 0, 0);
+  e.input.tp = ai.tp; e.input.hint.copy(ai.hint); ai.tp = false;
+}
+
+// ---- The match ----------------------------------------------------------------------------
+let scene, state, difficulty = ['easy', 'mid', 'hard'].includes(params.get('diff')) ? params.get('diff') : 'mid';
+const cam = { yaw: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0 };
+function placePair(foodNode) { // the food at a crossing, the predator restart_distance away along the corridors
+  const w = world, f = state.food, p = state.predator;
+  let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
+  while (left > 0.01) {
+    const opts = w.adj[k].filter(o => o !== prev);
+    let next = opts.find(o => Math.abs((nodeX(o) - nodeX(k)) / w.cell - dirx) < 0.1 && Math.abs((nodeZ(o) - nodeZ(k)) / w.cell - dirz) < 0.1);
+    if (first || next === undefined) next = opts[Math.floor(rng() * opts.length)];
+    dirx = (nodeX(next) - nodeX(k)) / w.cell; dirz = (nodeZ(next) - nodeZ(k)) / w.cell;
+    if (first) { fx = dirx; fz = dirz; first = false; }
+    const go = Math.min(left, w.cell); x = nodeX(k) + dirx * go; z = nodeZ(k) + dirz * go; left -= go;
+    prev = k; k = next;
+  }
+  // the food faces an open way that leads away from the predator, never a wall
+  const away = w.adj[foodNode].map(o => [(nodeX(o) - nodeX(foodNode)) / w.cell, (nodeZ(o) - nodeZ(foodNode)) / w.cell])
+    .sort((a, b) => (a[0] * fx + a[1] * fz) - (b[0] * fx + b[1] * fz))[0];
+  for (const [e, ex, ez, hx, hz] of [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]]) {
+    e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
+    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.ghost.visible = false; e.ghostT = 0;
+    e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false;
+    targetQuat(e, e.vq);
+  }
+  snapCamera();
+}
+function snapCamera() {
+  const e = state.player;
+  cam.yaw = cam.prevYaw = Math.atan2(e.heading.x, e.heading.z);
+  cam.focus.set(centerX(e), 0, centerZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null;
+}
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1;
+  buildWorld();
+  actors.clear();
+  const forced = params.get('role');
+  const role = forced === 'predator' || forced === 'food' ? forced : (rng() < 0.5 ? 'predator' : 'food');
+  state = {
+    t: 0, gap: 0, phase: 'intro', phaseT: tune.role_intro, timeLeft: tune.match_time, lives: tune.lives,
+    role, difficulty, catches: 0, winner: '', gained: '', seed,
+  };
+  state.predator = makeRunner('predator', role !== 'predator');
+  state.food = makeRunner('food', role !== 'food');
+  state.player = role === 'predator' ? state.predator : state.food;
+  state.cpu = role === 'predator' ? state.food : state.predator;
+  placePair(Math.floor(rng() * world.M * world.M));
+  if (scene === 'figures' || params.get('scene') === 'figures') { // side by side, facing the viewer
+    const x = nodeX(0), z = nodeZ(0);
+    state.predator.feet.set(x - 0.75, 0, z + 0.4); state.food.feet.set(x + 0.75, 0, z + 0.4);
+    for (const e of [state.predator, state.food]) { e.heading.set(0.25, 0, 1).normalize(); e.prev.copy(e.feet); targetQuat(e, e.vq); e.phase = 0.9; }
+  }
+}
+function finish(winner) {
+  state.winner = winner; state.phase = 'done';
+  const won = winner === state.role;
+  state.gained = won ? '승리' : '패배';
+  events.push({ t: state.t, type: 'end', winner });
+  scene = 'results'; resultsLock = 0.6;
+}
+let resultsLock = 0;
+function startMatch() { reset(); scene = 'play'; }
+function updateCamera(dt) {
+  const e = state.player;
+  cam.prevYaw = cam.yaw; cam.prevFocus.copy(cam.focus);
+  if (e.speed > 0.5) {
+    let d = Math.atan2(e.heading.x, e.heading.z) - cam.yaw;
+    while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    cam.yaw += d * (1 - Math.exp(-tune.cam_turn_follow * dt)); cam.prevYaw = cam.yaw - (cam.yaw - cam.prevYaw);
+  }
+  const k = 1 - Math.exp(-tune.cam_slide_follow * dt);
+  cam.focus.x += (centerX(e) - cam.focus.x) * k; cam.focus.z += (centerZ(e) - cam.focus.z) * k;
+  cam.shake = Math.max(0, cam.shake - dt); cam.t += dt;
+}
+
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      const x = nodeX(0), z = nodeZ(0);
+      camera.position.set(x + 0.3, 1.25, z + 4.1); camera.lookAt(x, 1.02, z + 0.4);
+      drawActors(1, 0.75);
+    },
+  },
+  title: {
+    update(dt) {
+      state.t += dt;
+      const order = ['easy', 'mid', 'hard'], i = order.indexOf(difficulty);
+      if (pressed('ArrowLeft') || pressed('KeyA')) difficulty = order[Math.max(0, i - 1)];
+      if (pressed('ArrowRight') || pressed('KeyD')) difficulty = order[Math.min(2, i + 1)];
+      if (pressed('Enter') || pressed('Space') || padAEdge) startMatch();
+    },
+    draw() { // a slow look around a crossing
+      const k = world.M + 1, a = state.t * 0.12;
+      camera.position.set(nodeX(k), 1.6, nodeZ(k)); camera.lookAt(nodeX(k) + Math.sin(a) * 5, 1.5, nodeZ(k) + Math.cos(a) * 5);
+      state.predator.mesh.visible = state.food.mesh.visible = false; state.predator.blob.visible = state.food.blob.visible = false;
+    },
+  },
+  play: {
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      state.t += dt;
+      const p = state.predator, f = state.food;
+      if (state.phase === 'intro' || state.phase === 'ready') { // the clock waits
+        state.phaseT -= dt; if (state.phaseT <= 0) state.phase = 'run';
+        updateCamera(dt); return;
+      }
+      if (state.phase === 'caught') {
+        state.phaseT -= dt;
+        if (state.phaseT <= 0) {
+          if (state.lives <= 0) { finish('predator'); return; }
+          let best = null; for (const ep of endpoints(f.feet.x, f.feet.z)) if (!best || ep[1] < best[1]) best = ep;
+          placePair(best[0]); state.phase = 'ready'; state.phaseT = tune.ready_pause;
+        }
+        return;
+      }
+      readHuman(state.player); cpuThink(state.cpu, state.player, dt);
+      updateRunner(p, dt); updateRunner(f, dt);
+      updateCamera(dt);
+      state.gap = Math.round(bodyGap(p, f) * 10) / 10;
+      if (state.gap <= 0) { // bodies touch
+        state.lives--; state.catches++; state.phase = 'caught'; state.phaseT = tune.catch_pause;
+        events.push({ t: state.t, type: 'catch', lives: state.lives });
+        return;
+      }
+      state.timeLeft -= dt;
+      if (state.timeLeft <= 0) { state.timeLeft = 0; finish('food'); }
+    },
+    draw() {
+      const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA;
+      const fx = cam.prevFocus.x + (cam.focus.x - cam.prevFocus.x) * ALPHA, fz = cam.prevFocus.z + (cam.focus.z - cam.prevFocus.z) * ALPHA;
+      const bx = -Math.sin(yaw), bz = -Math.cos(yaw);
+      let dist = tune.cam_distance; // never inside a wall
+      for (let t = 0.2; t <= tune.cam_distance; t += 0.2) if (solid(fx + bx * t, fz + bz * t)) { dist = Math.max(0.5, t - 0.4); break; }
+      const k = tune.shake_time > 0 ? cam.shake / tune.shake_time : 0, a = tune.shake_amp * k * k;
+      const sx = Math.sin(cam.t * 97) * a, sy = Math.sin(cam.t * 71 + 1.3) * a;
+      const H = world.H, cy = Math.min(tune.cam_height, H - 0.25), ly = Math.min(tune.cam_look_height, H - 0.3);
+      camera.position.set(fx + bx * dist + bz * sx, cy + sy, fz + bz * dist - bx * sx); // shake slides the view, never rolls it
+      camera.lookAt(fx + bz * sx, ly + sy, fz - bx * sx);
+      drawActors(ALPHA, -1);
+    },
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape')) scene = 'play'; },
+    draw() { scenes.play.draw(); },
+  },
+  results: {
+    update(dt) {
+      resultsLock = Math.max(0, resultsLock - dt);
+      if (resultsLock > 0) return;
+      if (pressed('Enter') || padAEdge) startMatch();
+      else if (pressed('KeyT') || pressed('Escape')) { reset(); scene = 'title'; }
+    },
+    draw() { scenes.play.draw(); },
+  },
+};
+function drawActors(alpha, still) {
+  for (const e of [state.predator, state.food]) {
+    e.mesh.visible = true;
+    e.mesh.position.lerpVectors(e.prev, e.feet, alpha); e.mesh.quaternion.copy(e.vq);
+    const run = still >= 0 ? still : Math.min(1, e.speed / 4);
+    poseFigure(e.mesh, e.phase, run);
+    if (e.ghost.visible) e.ghostMat.opacity = 0.45 * Math.max(0, e.ghostT / Math.max(0.01, tune.afterimage_time));
+    const hgt = e.mesh.position.y + e.n.y * 0; // a soft shadow on the floor under the body
+    e.blob.visible = true;
+    e.blob.position.set(e.mesh.position.x + (e.surf === 'wall' ? e.n.x * e.h / 2 : 0), 0.02, e.mesh.position.z + (e.surf === 'wall' ? e.n.z * e.h / 2 : 0));
+    e.blob.material.opacity = e.surf === 'floor' ? 1 : 0.5 - Math.min(0.2, hgt * 0.05);
+    let glow = 0;
+    if (state.phase === 'caught') { // the catch: a held beat, the predator flares, the food flickers
+      const t = state.t * 30;
+      if (e.role === 'predator') glow = 0.5 + 0.5 * Math.sin(t);
+      else e.mesh.visible = Math.sin(t * 1.3) > -0.3;
+    }
+    e.mat.emissive.setRGB(glow * 0.7, glow * 0.05, glow * 0.03);
+  }
+}
+
+// ---- HTML screens and the HUD -----------------------------------------------------------
+const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', flash: -1 };
+function fmt(t) { const s = Math.ceil(t - 1e-6); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function drawUI() {
+  if (ui.scene !== scene || ui.phase !== state.phase) {
+    ui.scene = scene; ui.phase = state.phase;
+    const on = (id, v) => $(id).classList.toggle('on', v);
+    on('title', scene === 'title'); on('pause', scene === 'pause'); on('results', scene === 'results');
+    on('labels', scene === 'figures');
+    on('hud', scene === 'play' || scene === 'pause' || scene === 'results');
+    on('intro', scene === 'play' && state.phase === 'intro');
+    if (state.phase === 'intro') {
+      const P = state.role === 'predator';
+      $('introRole').innerHTML = P ? '당신은 <span class="pred">프레데터</span>입니다' : '당신은 <span class="food">푸드</span>입니다';
+      $('introGoal').textContent = P ? `${fmt(tune.match_time)} 안에 푸드를 ${tune.lives}번 잡으세요` : `${fmt(tune.match_time)} 동안 잡히지 말고 버티세요`;
+    }
+    if (scene === 'results') {
+      const won = state.winner === state.role, P = state.role === 'predator';
+      $('resHead').textContent = won ? '승리!' : '패배';
+      $('resHead').className = won ? 'food' : 'pred';
+      $('resWhy').textContent = state.winner === 'food'
+        ? (P ? '푸드가 끝까지 버텼습니다' : `${fmt(tune.match_time)}을 버텨 냈습니다`)
+        : (P ? `푸드를 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
+      const names = { easy: '쉬움', mid: '중간', hard: '어려움' };
+      $('resStat').textContent = `역할: ${P ? '프레데터' : '푸드'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmt(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
+    }
+  }
+  const c = fmt(state.timeLeft);
+  if (ui.clock !== c) { ui.clock = c; $('clock').textContent = c; }
+  if (ui.lives !== state.lives) {
+    ui.lives = state.lives;
+    document.querySelectorAll('#lives .pip').forEach((p, i) => p.classList.toggle('full', i < state.lives));
+  }
+  if (ui.diff !== difficulty) {
+    ui.diff = difficulty;
+    document.querySelectorAll('#diffs button').forEach(b => b.classList.toggle('sel', b.dataset.diff === difficulty));
+  }
+  const fl = scene === 'play' && state.phase === 'caught' ? Math.round(Math.min(1, state.phaseT / Math.max(0.01, tune.catch_pause) + 0.25) * 20) : 0;
+  if (ui.flash !== fl) { ui.flash = fl; $('flash').style.opacity = fl / 20 * 0.8; }
+}
+document.querySelectorAll('#diffs button').forEach(b => b.addEventListener('click', () => { difficulty = b.dataset.diff; b.blur(); }));
+$('startBtn').addEventListener('click', () => { if (scene === 'title') startMatch(); });
+$('againBtn').addEventListener('click', () => { if (scene === 'results') startMatch(); });
+$('toTitleBtn').addEventListener('click', () => { if (scene === 'results') { reset(); scene = 'title'; } });
+addEventListener('tune', () => { if (scene === 'title') reset(); }); // the tweak panel moved a value: the map is read again
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  readPad();
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP; // draw between steps, so the view never judders
+  drawFrame();
+}
+function drawFrame() {
+  if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
+  scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
+}
+function frame() { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames: a timer
+// ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; }, // the loop steps; a check empties it
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+scene = params.get('scene') || 'title';
+reset();
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>

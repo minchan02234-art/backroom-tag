@@ -1,0 +1,28 @@
+L1	pass	evidence/play.png	노란 줄무늬 벽지, 카펫, 천장 타일과 형광등, 각진 단색 인물, 벽에 수직으로 누운 벽 달리기가 보임. 잔상은 index.html:492
+L2	pass	evidence/play.png	위 가운데 시계, 오른쪽 위 FOOD 라이프 칸, 등 뒤 3인칭 구성이 참고 그림과 같음
+L3	pass	evidence/play.png	수평 3인칭, 높이와 거리 고정, roll 없음 (index.html:733)
+F1	pass	index.html:65	타이틀 HTML에 난이도 버튼 3개, 역할은 reset에서 rng로 결정 (index.html:703)
+F2	pass	evidence/play.png	푸드가 벽에 붙어 달리는 장면. 면 이동 규칙은 index.html:471
+F3	pass	index.html:502	순간이동 시점부터 푸드 0.2초, 프레데터 0.4초 대기
+F4	pass	index.html:504	순간이동마다 flow 증가, 직후 tp_lock_time 동안 회전 제한 (index.html:555)
+F5	pass	index.html:555	predator_speed 6.6 대 food_speed 6.0, 프레데터의 회전율이 낮고 코너 감속이 큼
+F6	pass	index.html:232	7x7 격자, 교차로마다 출구 2개 이상과 전체 연결을 지킴 (index.html:253)
+F7	pass	index.html:596	추적 실행에서 가만히 선 푸드를 CPU 프레데터가 잡았고, CPU 푸드는 거리를 벌림
+F8	pass	evidence/play.png	잡힌 순간의 붉은 화면과 라이프 2개. 재시작 거리는 index.html:675
+F9	pass	evidence/play.png	HUD에 시계와 라이프만. 결과 화면은 index.html:95
+F10	pass	config.js:1	속도, 대기, 재시작 거리, 격자, 갈림길 간격, 난이도, 카메라 흔들림이 모두 config.js에 있음
+S1	pass	index.html:792	잡기, 라이프, 시계, 승패 판정이 있고 추적 실행에서 3번 잡혀 결과 화면까지 감
+S2	pass	evidence/play.png	벽 달리기와 순간이동이 동작
+S3	pass	index.html:596	난이도별 반응 간격, 속도, 순간이동 확률, 실수 확률을 읽음
+S4	pass	index.html:232	reset에서 한 번 생성
+M1	pass	index.html:85	역할 발표 HTML 레이어, role_intro 1.6초
+M2	not_assessed	-	12 m 떨어져 시작하는 것은 코드에 있음(index.html:675). 상대가 항상 보이는지는 길이 꺾일 수 있어 캡처로 확인하지 못함
+M3	pass	evidence/play.png	복도 8 m마다 교차로가 보임
+M4	pass	index.html:471	바닥에서는 가까운 벽, 벽에서는 천장으로 이동. 벽 달리기는 캡처에 보임, 천장 달리기는 캡처하지 못함
+M5	pass	index.html:504	flow_gain 만큼 속도 배율 증가
+M6	not_assessed	-	느낌과 타이밍은 직접 플레이해야 알 수 있음
+C1	not_assessed	-	플레이 타이밍은 스크립트로 판정하지 않음
+C2	not_assessed	-	플레이 타이밍은 스크립트로 판정하지 않음
+C3	pass	evidence/play.png	잡힌 뒤 라이프 2개, placePair가 restart_distance 로 다시 놓음
+C4	pass	config.js:1	cpu_easy/mid/hard 의 react, tp 값이 단계별로 다름
+C5	not_assessed	-	수치가 임시라는 표시 줄이라 확인할 대상이 아님
