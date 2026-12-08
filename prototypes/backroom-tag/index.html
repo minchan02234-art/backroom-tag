@@ -74,8 +74,9 @@
   <p class="dim">CPU 난이도: ← → 로 고르기</p>
   <div class="keys">
     <span>W A S D / 방향키</span><span>이동</span>
-    <span>스페이스</span><span>가까운 벽으로 순간이동 · 벽에서는 천장으로 · 천장에서는 바닥으로</span>
-    <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동 (벽에서는 맞은편 벽)</span>
+    <span>스페이스</span><span>가까운 벽으로 순간이동 · 벽에서는 맞은편 벽으로 · 천장에서는 바닥으로</span>
+    <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동</span>
+    <span>벽 위에서</span><span>앞뒤로 달리고, 벽 쪽 키로 오르고 반대쪽 키로 내려감 · 끝까지 오르면 천장</span>
     <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
     <span>P</span><span>일시 정지</span>
   </div>
@@ -403,6 +404,7 @@ function makeRunner(role, isCpu) {
   const e = {
     role, isCpu, scale: s, h: tune.body_height * s, r: tune.body_radius * s,
     feet: new V3(), prev: new V3(), n: new V3(0, 1, 0), surf: 'floor', heading: new V3(0, 0, 1),
+    face: new V3(0, 0, 1), carry: null, // face: the way the body runs on a wall (it can point up or down)
     speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
     input: { dir: new V3(), hint: new V3(), tp: false },
     ai: { timer: 0, gx: 0, gz: 0, has: false, tp: false, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
@@ -469,13 +471,14 @@ const AXES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Wall: up to the ceiling (or, holding away from the wall, across to the facing wall).
 // Ceiling: down to the floor (or the wall on the side you hold).
 function planTeleport(e, hint) {
-  const R = tune.tp_range, H = world.H, wy = Math.min(tune.wall_run_height, H - 0.5), f = e.feet;
+  const R = tune.tp_range, H = world.H, f = e.feet;
+  const wy = e.surf === 'ceil' ? H - e.r - 0.5 : Math.min(tune.wall_run_height, H - e.r - 0.1);
   if (e.surf === 'wall') {
-    if (hint.x * e.n.x + hint.z * e.n.z > 0.5) {
-      const t = rayWall(f.x + e.n.x * 0.05, f.z + e.n.z * 0.05, e.n.x, e.n.z, R);
-      if (t > e.r * 2) return { surf: 'wall', x: f.x + e.n.x * (t + 0.03), y: wy, z: f.z + e.n.z * (t + 0.03), nx: -e.n.x, ny: 0, nz: -e.n.z };
-    }
-    return { surf: 'ceil', x: f.x + e.n.x * (e.r + 0.3), y: H, z: f.z + e.n.z * (e.r + 0.3), nx: 0, ny: -1, nz: 0 };
+    const up = { surf: 'ceil', x: f.x + e.n.x * (e.r + 0.3), y: H, z: f.z + e.n.z * (e.r + 0.3), nx: 0, ny: -1, nz: 0 };
+    if (hint.x * e.n.x + hint.z * e.n.z < -0.5) return up; // holding into the wall (up): kick to the ceiling
+    const t = rayWall(f.x + e.n.x * 0.05, f.z + e.n.z * 0.05, e.n.x, e.n.z, R); // else kick across to the facing wall
+    if (t > e.r * 2) return { surf: 'wall', x: f.x + e.n.x * (t + 0.03), y: f.y, z: f.z + e.n.z * (t + 0.03), nx: -e.n.x, ny: 0, nz: -e.n.z };
+    return up;
   }
   let near = null, side = null;
   for (const [ax, az] of AXES) {
@@ -496,9 +499,9 @@ function doTeleport(e, plan) {
     const tx = -plan.nz, tz = plan.nx;
     let s = e.input.dir.x * tx + e.input.dir.z * tz; // run the way you are pushing; with no push, the way you were going
     if (Math.abs(s) < 0.3) s = e.heading.x * tx + e.heading.z * tz;
-    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg);
+    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg); e.face.copy(e.heading);
   }
-  e.prev.copy(e.feet);
+  e.carry = null; e.prev.copy(e.feet);
   e.cd = e.role === 'predator' ? tune.predator_tp_cooldown : tune.food_tp_cooldown; // counted from touching the new surface
   e.lock = tune.tp_lock_time;
   e.flow = Math.min(tune.flow_max, e.flow + tune.flow_gain);
@@ -508,7 +511,8 @@ function doTeleport(e, plan) {
 }
 const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
 function targetQuat(e, out) {
-  _fw.copy(e.heading).addScaledVector(e.n, -e.heading.dot(e.n));
+  const fwd = e.surf === 'wall' ? e.face : e.heading;
+  _fw.copy(fwd).addScaledVector(e.n, -fwd.dot(e.n));
   if (_fw.lengthSq() < 1e-6) _fw.set(1, 0, 0); _fw.normalize();
   _r.crossVectors(e.n, _fw);
   _mx.makeBasis(_r, e.n, _fw); out.setFromRotationMatrix(_mx);
@@ -526,28 +530,47 @@ function updateRunner(e, dt) {
   const base = (P ? tune.predator_speed : tune.food_speed) * e.flow * cpuMul;
   const d = e.input.dir, len = Math.min(1, Math.hypot(d.x, d.z));
   if (e.surf === 'wall') {
-    const tx = -e.n.z, tz = e.n.x, s = d.x * tx + d.z * tz;
-    const cur = e.heading.x * tx + e.heading.z * tz < 0 ? -1 : 1;
+    // free running on the wall: along it, and up or down it. Pushing into the wall is up.
+    const tx = -e.n.z, tz = e.n.x, ox = e.n.x, oz = e.n.z;
+    let s = d.x * tx + d.z * tz, u = -(d.x * ox + d.z * oz);
+    if (e.isCpu) { if (Math.abs(s) > 0.3) u = 0; else { s = 0; u = -1; } } // the CPU runs along, or steps down to the floor
+    const m = Math.hypot(s, u);
     let target = 0;
-    if (Math.abs(s) > 0.3) {
-      const want = s < 0 ? -1 : 1;
-      if (want !== cur) { if (e.lock <= 0) { e.heading.set(tx * want, 0, tz * want); e.speed = 0; } }
-      else target = base;
+    if (m > 0.2) {
+      s /= m; u /= m;
+      const back = e.face.x * tx * s + e.face.y * u + e.face.z * tz * s < -0.2;
+      if (!(e.lock > 0 && back)) { // right after a kick you cannot swing round
+        if (back) e.speed = 0;
+        e.face.set(tx * s, u, tz * s); target = base * Math.min(1, m);
+        if (Math.abs(s) > 0.3) { const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg); }
+      }
     }
     e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
-    const step = e.speed * dt, hx = e.heading.x, hz = e.heading.z;
-    const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
-    if (solid(nx + hx * e.r + e.n.x * 0.25, nz + hz * e.r + e.n.z * 0.25)) {
-      // an inside corner: carry on along the wall that faces us
-      let t = 0; while (t < 2 && !solid(e.feet.x + e.n.x * 0.25 + hx * t, e.feet.z + e.n.z * 0.25 + hz * t)) t += 0.02;
-      const ox = e.n.x, oz = e.n.z, off = e.r + 0.15;
-      e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
-      e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz);
-    } else if (!solid(nx - e.n.x * 0.2, nz - e.n.z * 0.2)) {
-      // the wall ended: drop to the floor, keeping the run
-      e.feet.x = nx + e.n.x * e.h / 2; e.feet.z = nz + e.n.z * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
-      e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
-    } else { e.feet.x = nx; e.feet.z = nz; }
+    const mv = e.speed * dt, top = world.H - e.r - 0.05, bot = e.r + 0.05;
+    const ny = e.feet.y + e.face.y * mv;
+    if ((ny >= top && e.face.y > 0.3) || (ny <= bot && e.face.y < -0.3)) {
+      // over the top edge onto the ceiling, or off the bottom onto the floor, still running
+      const toCeil = e.face.y > 0;
+      e.feet.set(e.feet.x + ox * (e.r + 0.3), toCeil ? world.H : 0, e.feet.z + oz * (e.r + 0.3));
+      e.n.set(0, toCeil ? -1 : 1, 0); e.surf = toCeil ? 'ceil' : 'floor'; e.heading.set(ox, 0, oz);
+      if (!e.isCpu) e.carry = { x: ox, z: oz, sig: latch ? latch.sig : null }; // the held key keeps carrying you on
+      e.prev.copy(e.feet); targetQuat(e, e.vq);
+    } else {
+      e.feet.y = Math.max(bot, Math.min(top, ny));
+      const hs = e.face.x * tx + e.face.z * tz, sg = hs < 0 ? -1 : 1, hx = tx * sg, hz = tz * sg, step = Math.abs(hs) * mv;
+      const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
+      if (step > 0 && solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25)) {
+        // an inside corner: carry on along the wall that faces us
+        let t = 0; while (t < 2 && !solid(e.feet.x + ox * 0.25 + hx * t, e.feet.z + oz * 0.25 + hz * t)) t += 0.02;
+        const off = e.r + 0.15;
+        e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
+        e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz); e.face.set(ox * Math.abs(hs), e.face.y, oz * Math.abs(hs));
+      } else if (!solid(nx - ox * 0.2, nz - oz * 0.2)) {
+        // the wall ended: drop to the floor, keeping the run
+        e.feet.x = nx + ox * e.h / 2; e.feet.z = nz + oz * e.h / 2; e.feet.y = Math.max(0, e.feet.y - e.h / 2);
+        e.n.set(0, 1, 0); e.surf = 'air'; e.vy = 0; e.prev.copy(e.feet);
+      } else { e.feet.x = nx; e.feet.z = nz; }
+    }
   } else {
     let target = 0;
     if (len > 0.1) {
@@ -586,6 +609,9 @@ function readHuman(e) {
     if (!latch || latch.sig !== sig) latch = { sig, yaw: cam.yaw };
     const fx = Math.sin(latch.yaw), fz = Math.cos(latch.yaw), k = m > 1 ? 1 / m : 1;
     e.input.dir.set((fx * iy - fz * ix) * k, 0, (fz * iy + fx * ix) * k);
+  }
+  if (e.carry) { // after running over a wall's edge, the same held keys keep you going the same way
+    if (latch && latch.sig === e.carry.sig && e.surf !== 'wall') e.input.dir.set(e.carry.x, 0, e.carry.z); else e.carry = null;
   }
   const side = Math.abs(ix) > 0.5 ? Math.sign(ix) : 0;
   e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
@@ -689,7 +715,7 @@ function placePair(foodNode) { // the food at a crossing, the predator restart_d
     .sort((a, b) => (a[0] * fx + a[1] * fz) - (b[0] * fx + b[1] * fz))[0];
   for (const [e, ex, ez, hx, hz] of [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]]) {
     e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
-    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.ghost.visible = false; e.ghostT = 0;
+    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.carry = null; e.ghost.visible = false; e.ghostT = 0;
     e.ai.timer = 0; e.ai.has = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false;
     targetQuat(e, e.vq);
   }
@@ -707,7 +733,7 @@ function reset() {
   const forced = params.get('role');
   const role = forced === 'predator' || forced === 'food' ? forced : (rng() < 0.5 ? 'predator' : 'food');
   state = {
-    t: 0, gap: 0, phase: 'intro', phaseT: tune.role_intro, timeLeft: tune.match_time, lives: tune.lives,
+    t: 0, gap: 0, on: 'floor', phase: 'intro', phaseT: tune.role_intro, timeLeft: tune.match_time, lives: tune.lives,
     role, difficulty, catches: 0, winner: '', gained: '', seed,
   };
   state.predator = makeRunner('predator', role !== 'predator');
@@ -787,7 +813,7 @@ const scenes = {
       readHuman(state.player); cpuThink(state.cpu, state.player, dt);
       updateRunner(p, dt); updateRunner(f, dt);
       updateCamera(dt);
-      state.gap = Math.round(bodyGap(p, f) * 10) / 10;
+      state.gap = Math.round(bodyGap(p, f) * 10) / 10; state.on = state.player.surf;
       if (state.gap <= 0) { // bodies touch
         state.lives--; state.catches++; state.phase = 'caught'; state.phaseT = tune.catch_pause;
         events.push({ t: state.t, type: 'catch', lives: state.lives });

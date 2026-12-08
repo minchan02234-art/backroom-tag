@@ -1,0 +1,1 @@
+iteration 1	벽 위 자유 이동(앞뒤, 위아래, 위 끝에서 천장으로, 아래 끝에서 바닥으로), 벽에서 스페이스는 맞은편 벽(벽 쪽 키를 누르면 천장), 카메라 회전 추종 4.5 → 8	errors: none	evidence/iteration-1-ArrowRight.png evidence/iteration-1-ArrowLeft.png
