@@ -329,32 +329,17 @@ function moveXZ(e: Runner, dx: number, dz: number): void {
 }
 const AXES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // Where the one button can take you: to a surface next to the one you are on, and only when you
-// are close to it. Floor or ceiling: a wall. Wall: the ceiling above, the floor below, and at each
-// end the next wall (round a pillar's corner, or the wall that meets this one). Never straight
-// across (floor to ceiling, wall to facing wall), and never from the middle between two facing
-// surfaces (tp_dead_zone). Nothing else changes the surface a body is on, but for a wall run
-// carrying on from one wall to the next at a corner.
-type Option = TeleportPlan & { t: number; dx?: number; dz?: number }; // dx, dz: the way along a wall to its end
+// are close to it. Floor or ceiling: a wall. Wall: the ceiling above or the floor below. Never
+// straight across (floor to ceiling, wall to facing wall), never from one wall to the next (a
+// run does that by itself at a corner), and never from the middle between two facing surfaces
+// (tp_dead_zone).
+type Option = TeleportPlan & { t: number };
 function teleportOptions(e: Runner): Option[] {
   const R = tune.tp_range, H = world.H, f = e.feet, zone = tune.tp_dead_zone, out: Option[] = [];
   if (e.surf === 'wall') {
     const ox = e.n.x, oz = e.n.z, x = f.x + ox * (e.r + 0.3), z = f.z + oz * (e.r + 0.3);
     if (inTeleportBand(H - f.y, H, zone)) out.push({ surf: 'ceil', x, y: H, z, nx: 0, ny: -1, nz: 0, t: H - f.y });
     if (inTeleportBand(f.y, H, zone)) out.push({ surf: 'floor', x, y: 0, z, nx: 0, ny: 1, nz: 0, t: f.y });
-    const ends: (Option | null)[] = [], far = [world.size, world.size];
-    [1, -1].forEach((sg, i) => { // along the wall, each way: where it ends, or where another wall meets it
-      const hx = -oz * sg, hz = ox * sg;
-      const meet = rayWall(f.x + ox * 0.25, f.z + oz * 0.25, hx, hz, world.size);
-      let end = 0; while (end < world.size && solid(f.x - ox * 0.2 + hx * end, f.z - oz * 0.2 + hz * end)) end += 0.05;
-      if (meet >= 0 && meet <= end) { // an inside corner: onto the wall that meets this one
-        const off = e.r + 0.15; far[i] = meet;
-        ends.push({ surf: 'wall', x: f.x + hx * (meet - 0.03) + ox * off, y: f.y, z: f.z + hz * (meet - 0.03) + oz * off, nx: -hx, ny: 0, nz: -hz, hx: ox, hz: oz, t: meet, dx: hx, dz: hz });
-      } else { // an outside corner: round it, onto the next face of the pillar
-        const off = e.r + 0.25, cx = f.x + hx * (end + 0.03) - ox * off, cz = f.z + hz * (end + 0.03) - oz * off; far[i] = end;
-        ends.push(!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2) ? { surf: 'wall', x: cx, y: f.y, z: cz, nx: hx, ny: 0, nz: hz, hx: -ox, hz: -oz, t: end, dx: hx, dz: hz } : null);
-      }
-    });
-    for (const o of ends) if (o && o.t <= R && inTeleportBand(o.t, far[0] + far[1], zone)) out.push(o);
     return out;
   }
   const wy = e.surf === 'ceil' ? H - e.r - 0.5 : Math.min(tune.wall_run_height, H - e.r - 0.1);
@@ -374,8 +359,7 @@ function planTeleport(e: Runner, hint: V3, want: string | null = null): Teleport
   for (const o of teleportOptions(e)) {
     if (want && surfKey(o.surf, o.nx, o.nz) === want) return o;
     if (!near || o.t < near.t) near = o;
-    const toward = o.dx !== undefined && o.dz !== undefined ? hint.x * o.dx + hint.z * o.dz // along the wall to its end
-      : o.surf === 'wall' ? -(hint.x * o.nx + hint.z * o.nz) : hint.y * -o.ny; // or straight at the surface
+    const toward = o.surf === 'wall' ? -(hint.x * o.nx + hint.z * o.nz) : hint.y * -o.ny; // the hint points at the surface
     if (toward > 0.5 && (!side || o.t < side.t)) side = o;
   }
   return side || near;
@@ -388,7 +372,6 @@ function doTeleport(e: Runner, plan: TeleportPlan): void {
     let s = e.input.dir.x * tx + e.input.dir.z * tz; // run the way you are pushing; with no push, the way you were going
     if (Math.abs(s) < 0.3) s = e.heading.x * tx + e.heading.z * tz;
     const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg);
-    if (plan.hx !== undefined && plan.hz !== undefined) e.heading.set(plan.hx, 0, plan.hz); // round a corner: keep running the way the corner turns
     e.face.copy(e.heading);
   }
   e.prev.copy(e.feet);
@@ -511,10 +494,6 @@ function readHuman(e: Runner): void {
   }
   const side = Math.abs(ix) > 0.5 ? Math.sign(ix) : 0;
   e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
-  if (e.surf === 'wall') { // on a wall the button goes the way you push: along to a corner, up or down
-    const d = e.input.dir, u = -(d.x * e.n.x + d.z * e.n.z);
-    e.input.hint.set(d.x + e.n.x * u, Math.abs(u) > 0.5 ? Math.sign(u) : 0, d.z + e.n.z * u);
-  }
 }
 
 // ---- The CPU: finds its way through the crossings, and uses the button -------------------
