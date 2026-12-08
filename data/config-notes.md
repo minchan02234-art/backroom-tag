@@ -55,6 +55,12 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cam_look_height`: m, 바라보는 높이 (고정)
 - `cam_turn_smooth`: s, 캐릭터 뒤로 돌아가는 데 걸리는 시간 (클수록 느리고 부드러움)
 - `cam_turn_max`: deg/s, 화면이 도는 속도 상한
+- `cam_turn_max_wall`: deg/s, 벽을 달릴 때 화면이 도는 속도 상한 (기둥을 돌 때 따라갈 수 있게 바닥보다 높다)
+- `cam_turn_smooth_wall`: s, 벽을 달릴 때 화면이 따라 도는 데 걸리는 시간 (바닥보다 짧아야 기둥을 돌 때 뒤처지지 않는다)
+- `cam_corner_lead`: s, 벽 모서리에 닿기 이만큼 전부터 화면이 미리 돌기 시작한다
+- `cam_wall_out`: m, 벽을 달릴 때 화면이 바라보는 지점이 벽에서 떨어진 거리 (복도 가운데 쪽일수록 기둥에 덜 가린다)
+- `cam_pull_in`: 카메라 뒤에 벽이 있을 때 당겨 붙는 빠르기 (클수록 빠름)
+- `cam_ease_out`: 벽이 사라진 뒤 원래 거리로 물러나는 빠르기 (작을수록 부드러움)
 - `cam_turn_deadzone`: deg, 이만큼 어긋날 때까지는 돌지 않음
 - `cam_slide_follow`: 순간이동 뒤 미끄러져 따라가는 빠르기
 - `fov`: deg

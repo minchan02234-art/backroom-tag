@@ -601,7 +601,7 @@ function cpuThink(e: Runner, other: Runner, dt: number): void {
 const isDiff = (v: string | null): v is Diff => v === 'easy' || v === 'mid' || v === 'hard';
 const askedDiff = params.get('diff');
 let scene: SceneName = 'title', state: State, difficulty: Diff = isDiff(askedDiff) ? askedDiff : 'mid';
-const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0 };
+const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0, dist: 0, prevDist: 0 };
 function placePair(foodNode: number): void { // the food at a crossing, the predator restart_distance away along the corridors
   const w = world, f = state.food, p = state.predator;
   let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
@@ -626,10 +626,14 @@ function placePair(foodNode: number): void { // the food at a crossing, the pred
   }
   snapCamera();
 }
+// Where the view looks: at the body, or out in the corridor beside a body on a wall.
+function lookX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * tune.cam_wall_out : e.feet.x; }
+function lookZ(e: Runner): number { return e.surf === 'wall' ? e.feet.z + e.n.z * tune.cam_wall_out : e.feet.z; }
 function snapCamera(): void {
   const e = state.player;
   cam.yaw = cam.prevYaw = Math.atan2(e.heading.x, e.heading.z);
-  cam.focus.set(centerX(e), 0, centerZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null; cam.yawVel = 0;
+  cam.focus.set(lookX(e), 0, lookZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null; cam.yawVel = 0;
+  cam.dist = cam.prevDist = camRoom(cam.focus.x, cam.focus.z, cam.yaw);
 }
 function reset(): void {
   rng = makeRng(Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1);
@@ -665,19 +669,43 @@ function updateCamera(dt: number): void {
   cam.prevYaw = cam.yaw; cam.prevFocus.copy(cam.focus);
   // The view swings round behind the run gently: nothing inside the dead zone, then a damped
   // turn with a speed limit, so a sharp corner never whips the screen.
-  let d = e.speed > 0.5 ? Math.atan2(e.heading.x, e.heading.z) - cam.yaw : 0;
+  let tx = e.heading.x, tz = e.heading.z;
+  if (e.surf === 'wall') {
+    // Running a wall toward a corner: the view starts round it before the body gets there, so a
+    // lap of a pillar is one steady turn and the view is never left behind inside the pillar.
+    const hx = e.heading.x, hz = e.heading.z, ox = e.n.x, oz = e.n.z;
+    const look = Math.abs(e.face.x * hx + e.face.z * hz) * e.speed * tune.cam_corner_lead;
+    for (let t = 0; t < look; t += 0.1) {
+      const ends = !solid(e.feet.x - ox * 0.2 + hx * t, e.feet.z - oz * 0.2 + hz * t); // an outside corner
+      if (!ends && !solid(e.feet.x + ox * 0.25 + hx * (t + e.r), e.feet.z + oz * 0.25 + hz * (t + e.r))) continue; // or an inside one
+      const s = ends ? -1 : 1, a = (1 - t / look) * Math.PI / 2 * (hx * s * oz - hz * s * ox > 0 ? -1 : 1); // a quarter turn, spread over the run-up
+      tx = hx * Math.cos(a) + hz * Math.sin(a); tz = hz * Math.cos(a) - hx * Math.sin(a);
+      break;
+    }
+  }
+  let d = e.speed > 0.5 ? Math.atan2(tx, tz) - cam.yaw : 0;
   while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
   const dz = rad(tune.cam_turn_deadzone);
   d = Math.abs(d) <= dz ? 0 : d - Math.sign(d) * dz;
-  const st = Math.max(0.02, tune.cam_turn_smooth), om = 2 / st, x = om * dt;
-  const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), maxV = rad(tune.cam_turn_max);
+  const st = Math.max(0.02, e.surf === 'wall' ? tune.cam_turn_smooth_wall : tune.cam_turn_smooth), om = 2 / st, x = om * dt;
+  const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), maxV = rad(e.surf === 'wall' ? tune.cam_turn_max_wall : tune.cam_turn_max);
   const change = Math.max(-maxV * st, Math.min(maxV * st, -d)); // critically damped spring toward the run
   const tmp = (cam.yawVel + om * change) * dt;
   cam.yawVel = (cam.yawVel - om * tmp) * ex;
   cam.yaw = cam.yaw + d + (change + tmp) * ex - (d + change);
   const k = 1 - Math.exp(-tune.cam_slide_follow * dt);
-  cam.focus.x += (centerX(e) - cam.focus.x) * k; cam.focus.z += (centerZ(e) - cam.focus.z) * k;
+  cam.focus.x += (lookX(e) - cam.focus.x) * k; cam.focus.z += (lookZ(e) - cam.focus.z) * k;
   cam.shake = Math.max(0, cam.shake - dt); cam.t += dt;
+  // never inside a wall: pull in quickly, ease back out, so the distance never jumps
+  const room = camRoom(cam.focus.x, cam.focus.z, cam.yaw);
+  cam.prevDist = cam.dist;
+  cam.dist += (room - cam.dist) * (1 - Math.exp(-(room < cam.dist ? tune.cam_pull_in : tune.cam_ease_out) * dt));
+}
+/** How far back the camera can sit from the focus, looking along yaw, before a wall is in the way. */
+function camRoom(fx: number, fz: number, yaw: number): number {
+  const bx = -Math.sin(yaw), bz = -Math.cos(yaw);
+  for (let t = 0.2; t <= tune.cam_distance; t += 0.2) if (solid(fx + bx * t, fz + bz * t)) return Math.max(0.5, t - 0.4);
+  return tune.cam_distance;
 }
 
 const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
@@ -737,8 +765,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA;
       const fx = cam.prevFocus.x + (cam.focus.x - cam.prevFocus.x) * ALPHA, fz = cam.prevFocus.z + (cam.focus.z - cam.prevFocus.z) * ALPHA;
       const bx = -Math.sin(yaw), bz = -Math.cos(yaw);
-      let dist = tune.cam_distance; // never inside a wall
-      for (let t = 0.2; t <= tune.cam_distance; t += 0.2) if (solid(fx + bx * t, fz + bz * t)) { dist = Math.max(0.5, t - 0.4); break; }
+      const dist = cam.prevDist + (cam.dist - cam.prevDist) * ALPHA;
       const k = tune.shake_time > 0 ? cam.shake / tune.shake_time : 0, a = tune.shake_amp * k * k;
       const sx = Math.sin(cam.t * 97) * a, sy = Math.sin(cam.t * 71 + 1.3) * a;
       const H = world.H, cy = Math.min(tune.cam_height, H - 0.25), ly = Math.min(tune.cam_look_height, H - 0.3);
