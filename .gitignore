@@ -178,3 +178,7 @@ $RECYCLE.BIN/
 dist-single/
 .vitest/
 /playwright-report/
+
+# === Local only: the reference pictures and this machine's preview launcher ===
+/references/
+/.claude/launch.json
