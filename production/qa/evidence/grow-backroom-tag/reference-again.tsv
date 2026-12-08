@@ -1,0 +1,155 @@
+browser	/c/Program Files/Google/Chrome/Application/chrome.exe
+time	2026-12-09 02:26:51
+render	cheap
+webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+console	1735	[.WebGL-0x440400608e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+ua	HeadlessChrome/158.0.0.0
+scene	0	title
+state	0	title	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"food","difficulty":"mid","catches":0,"winner":"","gained":"","seed":-2046118303,"predator":{"role":"predator",
+scene	1	play
+state	1	play	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"food","difficulty":"mid","catches":0,"winner":"","gained":"","seed":-2046118303,"predator":{"role":"predator",
+playinput	124	ArrowUp
+scene	1387	results
+state	1387	results	{"t":23.1,"gap":-0.1,"on":"wall","phase":"done","phaseT":0,"timeLeft":163.57,"lives":0,"role":"food","difficulty":"mid","catches":3,"winner":"predator","gained":"패배","seed":-2046118303,"predator":{"ro
+frame	3481	ceb96e5a
+frame	3482	ceb96e5a
+frame	3483	ceb96e5a
+frame	3484	ceb96e5a
+frame	3485	ceb96e5a
+frame	3486	ceb96e5a
+frame	3487	ceb96e5a
+frame	3488	ceb96e5a
+frame	3489	ceb96e5a
+frame	3490	ceb96e5a
+frame	3491	ceb96e5a
+frame	3492	ceb96e5a
+frame	3493	ceb96e5a
+frame	3494	ceb96e5a
+frame	3495	ceb96e5a
+frame	3496	ceb96e5a
+frame	3497	ceb96e5a
+frame	3498	ceb96e5a
+frame	3499	ceb96e5a
+frame	3500	ceb96e5a
+frame	3501	ceb96e5a
+frame	3502	ceb96e5a
+frame	3503	ceb96e5a
+frame	3504	ceb96e5a
+frame	3505	ceb96e5a
+frame	3506	ceb96e5a
+frame	3507	ceb96e5a
+frame	3508	ceb96e5a
+frame	3509	ceb96e5a
+frame	3510	ceb96e5a
+frame	3511	ceb96e5a
+frame	3512	ceb96e5a
+frame	3513	ceb96e5a
+frame	3514	ceb96e5a
+frame	3515	ceb96e5a
+frame	3516	ceb96e5a
+frame	3517	ceb96e5a
+frame	3518	ceb96e5a
+frame	3519	ceb96e5a
+frame	3520	ceb96e5a
+frame	3521	ceb96e5a
+frame	3522	ceb96e5a
+frame	3523	ceb96e5a
+frame	3524	ceb96e5a
+frame	3525	ceb96e5a
+frame	3526	ceb96e5a
+frame	3527	ceb96e5a
+frame	3528	ceb96e5a
+frame	3529	ceb96e5a
+frame	3530	ceb96e5a
+frame	3531	ceb96e5a
+frame	3532	ceb96e5a
+frame	3533	ceb96e5a
+frame	3534	ceb96e5a
+frame	3535	ceb96e5a
+frame	3536	ceb96e5a
+frame	3537	ceb96e5a
+frame	3538	ceb96e5a
+frame	3539	ceb96e5a
+frame	3540	ceb96e5a
+frame	3541	ceb96e5a
+frame	3542	ceb96e5a
+frame	3543	ceb96e5a
+frame	3544	ceb96e5a
+frame	3545	ceb96e5a
+frame	3546	ceb96e5a
+frame	3547	ceb96e5a
+frame	3548	ceb96e5a
+frame	3549	ceb96e5a
+frame	3550	ceb96e5a
+frame	3551	ceb96e5a
+frame	3552	ceb96e5a
+frame	3553	ceb96e5a
+frame	3554	ceb96e5a
+frame	3555	ceb96e5a
+frame	3556	ceb96e5a
+frame	3557	ceb96e5a
+frame	3558	ceb96e5a
+frame	3559	ceb96e5a
+frame	3560	ceb96e5a
+frame	3561	ceb96e5a
+frame	3562	ceb96e5a
+frame	3563	ceb96e5a
+frame	3564	ceb96e5a
+frame	3565	ceb96e5a
+frame	3566	ceb96e5a
+frame	3567	ceb96e5a
+frame	3568	ceb96e5a
+frame	3569	ceb96e5a
+frame	3570	ceb96e5a
+frame	3571	ceb96e5a
+frame	3572	ceb96e5a
+frame	3573	ceb96e5a
+frame	3574	ceb96e5a
+frame	3575	ceb96e5a
+frame	3576	ceb96e5a
+frame	3577	ceb96e5a
+frame	3578	ceb96e5a
+frame	3579	ceb96e5a
+frame	3580	ceb96e5a
+frame	3581	ceb96e5a
+frame	3582	ceb96e5a
+frame	3583	ceb96e5a
+frame	3584	ceb96e5a
+frame	3585	ceb96e5a
+frame	3586	ceb96e5a
+frame	3587	ceb96e5a
+frame	3588	ceb96e5a
+frame	3589	ceb96e5a
+frame	3590	ceb96e5a
+frame	3591	ceb96e5a
+frame	3592	ceb96e5a
+frame	3593	ceb96e5a
+frame	3594	ceb96e5a
+frame	3595	ceb96e5a
+frame	3596	ceb96e5a
+frame	3597	ceb96e5a
+frame	3598	ceb96e5a
+frame	3599	ceb96e5a
+frame	3600	ceb96e5a
+state	3600	results	{"t":23.1,"gap":-0.1,"on":"wall","phase":"done","phaseT":0,"timeLeft":163.57,"lives":0,"role":"food","difficulty":"mid","catches":3,"winner":"predator","gained":"패배","seed":-2046118303,"predator":{"ro
+loop	log	none	no loop() step was marked
+first	log	none	no state.beat
+ending	log	results	gained	패배
+pressure	none	the game set no number state.margin in play
+steptime	3600	0.006	3.900
+frametime	23	9.9	62.1	60	1	1
+done	3600	results	stop	60.0	2744
+console	0	[.WebGL-0x440400608e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x440400608e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x440400608e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+measured	1280x720
+text	results	html	592,26,688,83	13.5	16.26	inside	2:44
+text	results	html	1024,33,1105,66	13.5	16.26	inside	FOOD
+text	results	html	582,209,698,286	13.5	6.04	inside	패배
+text	results	html	543,301,737,329	13.5	14.40	inside	3번 모두 잡혔습니다
+text	results	html	411,338,869,361	13.5	8.53	inside	역할: 푸드 · 잡은/잡힌 횟수: 3 · 남은 시간: 2:44 · CPU: 중간
+text	results	html	530,409,750,443	13.5	4.55	inside	Enter 로 다시 하기
+text	results	html	584,472,696,501	13.5	11.32	inside	T: 타이틀로
+screen	3600	results	f20561c3	drawn
+uncaught	0
+shot	/tmp/tmp.e9uGvORDXa/again.png	306334
