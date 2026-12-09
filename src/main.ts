@@ -2,11 +2,13 @@
 // live in src/game/ (the map, the random source, the small formulas) and are tested there.
 import * as THREE from 'three';
 import { CONFIG, tune } from './config';
-import { clock, install, manual, params } from './hook';
+import { audioContext, clock, install, manual, params } from './hook';
 import { STEP, fmtClock, rad, surfKey } from './game/rules';
 import * as W from './game/world';
 import * as M from './game/match';
 import * as T from './game/tentacle';
+import { countNumber, matchRecord } from './game/record';
+import { Whistle, startsPlay } from './audio/whistle';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
 import { Dust } from './render/dust';
@@ -59,7 +61,11 @@ addEventListener('resize', fit); fit();
 // ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
 const down = new Set<string>(), hit = new Set<string>();
 const pressed = (code: string): boolean => hit.has(code); // true for one step after the key goes down
+/** The referee's whistle at the start of play. The browser lets sound start only after a key or a click. */
+const whistle = new Whistle(audioContext);
+addEventListener('pointerdown', () => whistle.unlock());
 addEventListener('keydown', e => {
+  whistle.unlock();
   if (!e.repeat) { down.add(e.code); hit.add(e.code); }
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -726,6 +732,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       M.stepMatch(match_, dt, () => { readHuman(state.player); M.cpuThink(match_, state.cpu, state.player, dt); });
       dust.step(dt);
       if (was !== 'caught') updateCamera(dt);
+      if (startsPlay(was, state.phase)) whistle.blow(tune.whistle_pitch, tune.whistle_volume); // 3, 2, 1, 삑 삐익~
       if (state.phase === 'done') { scene = 'results'; resultsLock = RESULTS_LOCK; }
     },
     draw() {
@@ -780,7 +787,7 @@ function drawActors(alpha: number, still: number): void {
 }
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
-const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', play: '', row: -1, dark: -1 };
+const ui = { scene: '', clock: '', lives: -1, batons: -1, count: -1, phase: '', diff: '', play: '', row: -1, dark: -1 };
 /**
  * How dark the screen is: going dark at the end of the catch beat, then lifting over the same
  * time once the next life is placed, or as the results come up after the last catch.
@@ -802,6 +809,7 @@ function drawUI(): void {
     on('labels', scene === 'figures');
     on('hud', scene === 'play' || scene === 'pause' || scene === 'results');
     on('intro', scene === 'play' && state.phase === 'intro');
+    on('count', (scene === 'play' || scene === 'pause') && state.phase === 'count');
     if (state.phase === 'intro') {
       const P = state.role === 'predator';
       $('introRole').innerHTML = P ? '당신은 <span class="pred">경찰?</span>입니다' : '당신은 <span class="food">도둑</span>입니다';
@@ -815,15 +823,30 @@ function drawUI(): void {
         ? (P ? '도둑이 끝까지 버텼습니다' : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
         : (P ? `도둑을 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
       const names: Record<Diff, string> = { easy: '쉬움', mid: '중간', hard: '어려움' };
-      $('resStat').textContent = `역할: ${P ? '경찰?' : '도둑'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmtClock(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
+      const rec = matchRecord({ timeLeft: state.timeLeft, matchTime: tune.match_time, moves: state.player.moves, catches: state.catches });
+      $('statTime').textContent = rec.heldText;
+      $('statMoves').textContent = `${rec.moves}번`;
+      $('statBatons').textContent = `${rec.batonsLost}개`;
+      $('resStat').textContent = `역할: ${P ? '경찰?' : '도둑'} · CPU: ${names[state.difficulty]}`;
     }
   }
   if (scene === 'play' || scene === 'pause' || scene === 'results') drawMap();
   const c = fmtClock(state.timeLeft);
   if (ui.clock !== c) { ui.clock = c; $('clock').textContent = c; }
-  if (ui.lives !== state.lives) {
+  if (ui.batons !== tune.lives) { // one baton on the board for each of the thief's lives
+    ui.batons = tune.lives; ui.lives = -1;
+    $('batons').innerHTML = '<i class="baton"></i>'.repeat(Math.max(0, Math.round(tune.lives)));
+  }
+  if (state.phase === 'count') { // 3, 2, 1: each new number pops in
+    const n = countNumber(state.phaseT);
+    if (ui.count !== n) {
+      ui.count = n; const el = $('countNum');
+      el.textContent = String(n); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    }
+  } else ui.count = -1;
+  if (ui.lives !== state.lives) { // a caught life takes a baton off the board
     ui.lives = state.lives;
-    document.querySelectorAll('#lives .pip').forEach((p, i) => p.classList.toggle('full', i < state.lives));
+    document.querySelectorAll('#batons .baton').forEach((b, i) => b.classList.toggle('gone', i >= state.lives));
   }
   if (ui.diff !== difficulty) {
     ui.diff = difficulty;

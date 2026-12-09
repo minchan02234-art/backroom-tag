@@ -14,17 +14,35 @@
   .layer { position: fixed; inset: 0; display: none; }
   .layer.on { display: flex; }
 
-  /* HUD: the clock, the three lives and the round map, nothing else */
+  /* HUD: a broadcast scoreboard top centre (police?, the clock, thief and its batons) and the round map */
   #hud { pointer-events: none; }
-  #clock { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%);
-    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 0.6vh 3.2vh;
-    font-size: 6vh; font-weight: 800; letter-spacing: 0.06em; }
-  #lives { position: absolute; top: 3.4vh; right: 3vw; display: flex; align-items: center; gap: 1.6vh;
-    background: rgba(24, 22, 16, 0.88); border-radius: 1.2vh; padding: 1.2vh 2.4vh; }
-  #lives b { font-size: 3.4vh; letter-spacing: 0.12em; margin-right: 1vh; }
-  .pip { width: 3.6vh; height: 3.6vh; border-radius: 50%; box-sizing: border-box;
-    border: 0.4vh solid #8a877c; }
-  .pip.full { background: #f6f3e6; border-color: #f6f3e6; }
+  #board { position: absolute; top: 2.4vh; left: 50%; transform: translateX(-50%); display: flex;
+    align-items: stretch; height: 5.8vh; box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.45);
+    border-top: 0.45vh solid #f1dc7a; font-weight: 800; line-height: 1; white-space: nowrap; }
+  #board .side { display: flex; align-items: center; gap: 1.2vh; padding: 0 2.2vh; font-size: 3vh; letter-spacing: 0.04em; }
+  #board .pol { background: #c8231c; color: #fff; min-width: 9vh; justify-content: center; }
+  #board .thf { background: #f3f1ea; color: #15161a; }
+  #clock { display: flex; align-items: center; justify-content: center; min-width: 13vh; padding: 0 2vh;
+    background: #101217; color: #fff; font-size: 4.4vh; letter-spacing: 0.05em; }
+  #batons { display: flex; gap: 0.7vh; align-items: center; }
+  .baton { width: 3.4vh; height: 1.1vh; border-radius: 0.55vh; transform: rotate(-30deg);
+    background: linear-gradient(#ff6a5e, #c8231c 55%, #8e140f); box-shadow: 0 0.15vh 0 rgba(0, 0, 0, 0.35);
+    transition: opacity 0.35s, transform 0.35s; }
+  .baton.gone { opacity: 0; transform: rotate(-30deg) translateY(-1.2vh); }
+  /* the count before the start: one big number at a time */
+  #count { align-items: center; justify-content: center; pointer-events: none; }
+  #countNum { font-size: 26vh; font-weight: 900; color: #fff; line-height: 1;
+    text-shadow: 0 0.8vh 0 #c8231c, 0 1.6vh 3vh rgba(0, 0, 0, 0.6); }
+  #countNum.pop { animation: pop 0.45s ease-out; }
+  @keyframes pop { from { transform: scale(1.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #countNum.pop { animation: none; } .baton { transition: none; } }
+  /* the results' match record */
+  .stats { display: flex; gap: 0; margin: 2.4vh 0 1.2vh; border-top: 0.45vh solid #f1dc7a; background: #101217;
+    box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.45); }
+  .stats div { display: flex; flex-direction: column; align-items: center; gap: 0.8vh; padding: 1.6vh 3.6vh; }
+  .stats div + div { border-left: 0.2vh solid #2c2f37; }
+  .stats b { font-size: 5vh; color: #fff; line-height: 1; }
+  .stats span { font-size: 2.2vh; color: #b9b08a; font-weight: 700; }
   #minimap { position: absolute; right: 3vw; bottom: 3.4vh; border-radius: 50%; }
   #dark { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: #000; }
 
@@ -62,10 +80,14 @@
 <div id="stage"></div>
 
 <div id="hud" class="layer">
-  <div id="clock">3:00</div>
+  <div id="board">
+    <div class="side pol">경찰?</div>
+    <div id="clock">3:00</div>
+    <div class="side thf">도둑<span id="batons"></span></div>
+  </div>
   <canvas id="minimap"></canvas>
-  <div id="lives"><b>도둑</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
 </div>
+<div id="count" class="layer"><div id="countNum"></div></div>
 <div id="dark"></div>
 
 <div id="title" class="layer screen">
@@ -112,6 +134,11 @@
 <div id="results" class="layer screen">
   <h2 id="resHead"></h2>
   <p id="resWhy"></p>
+  <div class="stats" id="resStats">
+    <div><b id="statTime">0:00</b><span>버틴 시간</span></div>
+    <div><b id="statMoves">0번</b><span>면을 옮긴 횟수</span></div>
+    <div><b id="statBatons">0개</b><span>뺏긴 바톤</span></div>
+  </div>
   <p class="dim" id="resStat"></p>
   <div class="row">
     <button class="go" id="againBtn">Enter 로 다시 하기</button>

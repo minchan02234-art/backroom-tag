@@ -27,18 +27,27 @@ export interface AI {
   want: string | null;
   hint: V3; lastK: number; choice: number; stuck: number; override: number;
 }
+/**
+ * Where a match stands. intro: the role call; count: the 3, 2, 1 before the start; run: in play;
+ * caught: the catch beat; ready: the pause after a new life is placed; done: over. The clock runs
+ * only in run: intro -> count -> run, run -> caught -> ready -> run (or done after the last life),
+ * run -> done when the clock runs out.
+ */
+export type Phase = 'intro' | 'count' | 'ready' | 'run' | 'caught' | 'done';
 /** One body in the match. What draws it the game adds, out of what a check reads. */
 export interface Runner {
   role: Role; isCpu: boolean; scale: number; h: number; r: number;
   feet: V3; prev: V3; n: V3; surf: Surf; heading: V3; face: V3;
   speed: number; vy: number; cd: number; lock: number; flow: number; phase: number; ghostT: number;
+  /** How many times this match it has gone onto another surface (a teleport, or round a corner onto another wall). */
+  moves: number;
   /** want: the surface (surfKey) the button should reach, when there is a choice. */
   input: { dir: V3; hint: V3; tp: boolean; want: string | null };
   ai: AI;
 }
 /** The match as a check reads it (window.game.state). The order of the keys is the order a run logs. */
 export interface State<R extends Runner = Runner> {
-  t: number; gap: number; on: Surf; phase: 'intro' | 'ready' | 'run' | 'caught' | 'done'; phaseT: number;
+  t: number; gap: number; on: Surf; phase: Phase; phaseT: number;
   timeLeft: number; lives: number; role: Role; difficulty: Diff; catches: number; winner: '' | Role; gained: string; seed: number;
   predator: R; food: R; player: R; cpu: R;
 }
@@ -128,7 +137,7 @@ function makeRunner(t: Tune, role: Role, isCpu: boolean): Runner {
     role, isCpu, scale: s, h: t.body_height * s, r: t.body_radius * s,
     feet: new V3(), prev: new V3(), n: new V3(0, 1, 0), surf: 'floor', heading: new V3(0, 0, 1),
     face: new V3(0, 0, 1), // face: the way the body runs on a wall (it can point up or down)
-    speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
+    speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0, moves: 0,
     input: { dir: new V3(), hint: new V3(), tp: false, want: null },
     ai: { timer: 0, gx: 0, gz: 0, has: false, mem: false, memX: 0, memZ: 0, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
   };
@@ -526,8 +535,13 @@ function finish(m: Match, winner: Role): void {
 export function stepMatch<R extends Runner>(m: Match<R>, dt: number, drive: () => void): void {
   const s = m.state, p = s.predator, f = s.food;
   s.t += dt;
-  if (s.phase === 'intro' || s.phase === 'ready') { // the clock waits
-    s.phaseT -= dt; if (s.phaseT <= 0) s.phase = 'run';
+  if (s.phase === 'intro' || s.phase === 'count' || s.phase === 'ready') { // the clock waits
+    s.phaseT -= dt;
+    if (s.phaseT <= 0) {
+      // the role call is followed by the count (none when countdown is 0), the count and a restart by play
+      if (s.phase === 'intro' && m.tune.countdown > 0) { s.phase = 'count'; s.phaseT += m.tune.countdown; }
+      else s.phase = 'run';
+    }
     return;
   }
   if (s.phase === 'caught') {
@@ -541,7 +555,10 @@ export function stepMatch<R extends Runner>(m: Match<R>, dt: number, drive: () =
   }
   if (s.phase === 'done') return;
   drive();
+  const pk = surfKey(p.surf, p.n.x, p.n.z), fk = surfKey(f.surf, f.n.x, f.n.z);
   updateRunner(m, p, dt); updateRunner(m, f, dt);
+  if (surfKey(p.surf, p.n.x, p.n.z) !== pk) p.moves++; // a fall counts as the floor, so landing is no move
+  if (surfKey(f.surf, f.n.x, f.n.z) !== fk) f.moves++;
   updateTerrain(m as unknown as Match, dt);
   s.gap = Math.round(bodyGap(p, f) * 10) / 10; s.on = s.player.surf;
   if (s.gap <= 0 && sameSurface(p, f)) { // bodies touch, on the same surface

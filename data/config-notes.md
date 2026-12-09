@@ -18,6 +18,9 @@ holds no comments. The values themselves are in `data/config.json`.
 - `baton_width`: m, 바톤의 반지름. 다음 판부터 적용
 - `ready_pause`: s, 다시 놓인 뒤 출발 전 멈춤
 - `role_intro`: s, 역할 발표
+- `countdown`: s, 역할 발표 뒤 "3, 2, 1"을 세는 시간(1초에 하나). 이 동안 시계는 흐르지 않고 아무도 움직이지 않는다. 0이면 세지 않고 바로 시작. 판의 처음에만 센다(잡힌 뒤 재시작은 ready_pause)
+- `whistle_volume`: 카운트가 끝나고 경기가 시작될 때 두 번 울리는 호루라기("삑, 삐익~")의 크기. 0이면 소리 없음. 파일 없이 브라우저에서 합성한다. 브라우저는 키나 클릭을 한 번 누른 뒤에야 소리를 내므로, 로비에서 시작하면 들린다
+- `whistle_pitch`: Hz, 호루라기의 높이. 실제 호루라기는 3000 Hz 안팎
 - `restart_distance`: m, 다시 시작할 때 벌리는 거리 [지시문]
 
 ---- 달리기 ----

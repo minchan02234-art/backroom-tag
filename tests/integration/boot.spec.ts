@@ -21,6 +21,9 @@ async function open(page: Page, query: string): Promise<string[]> {
 interface Body { feet: { x: number; y: number; z: number }; surf: string }
 interface Seen { scene: string; phase: string; role: string; timeLeft: number; lives: number; on: string; player: Body }
 
+/** Steps from the press of Enter until play: the role call and the 3, 2, 1, plus a few. */
+const TO_PLAY = Math.ceil((config.role_intro.value + config.countdown.value) * 60) + 4;
+
 test('boots to the title screen with no errors @boot', async ({ page }) => {
   const errors = await open(page, 'manual=1&render=cheap');
   expect(await page.evaluate(() => window.game!.scene)).toBe('title');
@@ -33,12 +36,13 @@ test('boots to the title screen with no errors @boot', async ({ page }) => {
 test('names the game and both roles as police? and thief everywhere they are written @boot', async ({ page }) => {
   // Arrange
   const errors = await open(page, 'manual=1&render=cheap');
-  // Assert: the tab, the lobby and the lives label; no old name anywhere in the page's text
+  // Assert: the tab, the lobby and the scoreboard; no old name anywhere in the page's text
   await expect(page).toHaveTitle('경찰?과 도둑');
   await expect(page.locator('#title h1')).toHaveText('경찰?과 도둑');
   await expect(page.locator('#plays button[data-play="predator"]')).toHaveText('경찰?로 플레이');
   await expect(page.locator('#plays button[data-play="food"]')).toHaveText('도둑으로 플레이');
-  await expect(page.locator('#lives b')).toHaveText('도둑');
+  await expect(page.locator('#board .pol')).toHaveText('경찰?');
+  await expect(page.locator('#board .thf')).toHaveText('도둑');
   const text = await page.evaluate(() => document.body.innerText + document.title);
   for (const old of ['프레데터', '푸드', '백룸 태그', 'FOOD']) expect(text).not.toContain(old);
   expect(errors).toEqual([]);
@@ -51,32 +55,37 @@ test('a catch draws the tentacles and the baton snatch frame by frame with no er
     const g = window.game!;
     type V = { x: number; y: number; z: number; copy(v: V): void };
     type B = { feet: V; prev: V; n: V; surf: string };
-    g.press('Enter'); g.step(1, false); g.step(120, false);
+    g.press('Enter'); g.step(1, false);
     const st = g.state as unknown as { phase: string; lives: number; predator: B; food: B }; // the match's own, once it has begun
+    for (let i = 0; i < 600 && st.phase !== 'run'; i++) g.step(1, false);
     const p = st.predator, f = st.food;
     p.feet.copy(f.feet); p.prev.copy(f.feet); p.n.copy(f.n); p.surf = f.surf;
     // Act: step through the catch, drawing every frame, and on into the next life
     const seen: string[] = [];
-    for (let i = 0; i < 200; i++) { g.step(1, true); if (seen[seen.length - 1] !== st.phase) seen.push(st.phase); }
-    return { seen, lives: st.lives };
+    // draw every frame of the beat (that is what is checked), then step on without drawing
+    for (let i = 0; i < 200; i++) { g.step(1, st.phase === 'caught' || i % 20 === 0); if (seen[seen.length - 1] !== st.phase) seen.push(st.phase); }
+    g.step(1, true);
+    return { seen, lives: st.lives, gone: document.querySelectorAll('#batons .baton.gone').length, left: document.querySelectorAll('#batons .baton:not(.gone)').length };
   });
-  // Assert
+  // Assert: the board lost one baton
   expect(phases.seen.slice(0, 3)).toEqual(['caught', 'ready', 'run']);
   expect(phases.lives).toBe(2);
+  expect(phases.gone).toBe(1);
+  expect(phases.left).toBe(config.lives.value - 1);
   expect(errors).toEqual([]);
 });
 
 test('a scripted run starts a match, cannot kick from mid-corridor, kicks to a wall beside it, and the same seed repeats it exactly', async ({ page }) => {
   // ?manual=1 stops the loop, so only step() moves the game: one mechanism, no fake clock.
-  // The reference replay's opening: Enter, wait 2 s, ArrowUp 2 s, Space.
+  // The reference replay's opening: Enter, wait 2 s and the 3, 2, 1, ArrowUp 2 s, Space.
   async function run(): Promise<{ start: Seen; middle: Seen; ran: Seen; kicked: Seen; teleports: number; state: unknown }> {
     // seed 5: a map where the food starts facing down a straight corridor, which this script needs
     await open(page, 'manual=1&render=cheap&seed=5&role=food');
-    return page.evaluate(() => {
+    return page.evaluate(wait => {
       const g = window.game!;
       const seen = (): Seen => JSON.parse(JSON.stringify({ scene: g.scene, ...(g.state as object) }));
       g.press('Enter'); g.step(1, false);
-      g.step(120, false);
+      g.step(wait, false);
       const start = seen();
       g.hold('ArrowUp', true); g.step(30, false);
       g.press('Space'); g.step(1, false); // halfway between the corridor's two walls: the button does nothing
@@ -88,12 +97,12 @@ test('a scripted run starts a match, cannot kick from mid-corridor, kicks to a w
       g.hold('ArrowUp', false);
       const teleports = (g.events as { type: string; who: string }[]).filter(e => e.type === 'teleport' && e.who === 'food').length;
       return { start, middle, ran, kicked, teleports, state: JSON.parse(JSON.stringify(g.state)) };
-    });
+    }, TO_PLAY);
   }
   const first = await run();
   expect(first.start.scene).toBe('play');
   expect(first.start.role).toBe('food');
-  expect(first.start.phase).toBe('run'); // the role intro is over
+  expect(first.start.phase).toBe('run'); // the role intro and the count are over
   expect(first.start.lives).toBe(config.lives.value);
   expect(first.start.on).toBe('floor');
   const dx = first.ran.player.feet.x - first.start.player.feet.x, dz = first.ran.player.feet.z - first.start.player.feet.z;
@@ -112,16 +121,16 @@ test('terrain past the fog is remade during a chase, with no errors, and the sam
   const steps = Math.ceil(config.terrain_shift_interval.value * 5 * 60);
   async function run(): Promise<{ errors: string[]; shifts: { t: number; changed: number }[]; scene: string; x: number; z: number }> {
     const errors = await open(page, 'manual=1&render=cheap&seed=7&role=food');
-    const seen = await page.evaluate(n => {
+    const seen = await page.evaluate(([n, wait]) => {
       const g = window.game!;
       g.press('Enter'); g.step(1, false);
-      g.step(120, false);
+      g.step(wait, false);
       g.hold('ArrowUp', true); g.step(n, true);
       g.hold('ArrowUp', false);
       const s = g.state as { player: { feet: { x: number; z: number } } };
       const shifts = (g.events as { t: number; type: string; changed: number }[]).filter(e => e.type === 'terrain').map(e => ({ t: e.t, changed: e.changed }));
       return { shifts, scene: g.scene as string, x: s.player.feet.x, z: s.player.feet.z };
-    }, steps);
+    }, [steps, TO_PLAY]);
     return { errors, ...seen };
   }
   const first = await run();
@@ -130,4 +139,109 @@ test('terrain past the fog is remade during a chase, with no errors, and the sam
   expect(first.shifts.every(e => e.changed > 0)).toBe(true);
   expect(Number.isFinite(first.x) && Number.isFinite(first.z)).toBe(true);
   expect(await run()).toEqual(first);
+});
+
+test('the scoreboard holds police?, the clock and thief with its batons, and counts 3, 2, 1 with the clock still @boot', async ({ page }) => {
+  // Arrange
+  const errors = await open(page, 'manual=1&render=cheap&seed=5&role=food');
+  // Act: start, then watch the count step by step
+  const seen = await page.evaluate(() => {
+    const g = window.game!;
+    g.press('Enter'); g.step(1, true);
+    const st = g.state as unknown as { phase: string; timeLeft: number; predator: { feet: { x: number; z: number } } };
+    for (let i = 0; i < 600 && st.phase !== 'count'; i++) g.step(1, true);
+    const shown: string[] = [], clocks = new Set<number>(), moved = new Set<string>();
+    while (st.phase === 'count') {
+      const n = document.getElementById('countNum')!.textContent!;
+      if (shown[shown.length - 1] !== n) shown.push(n);
+      clocks.add(st.timeLeft); moved.add(st.predator.feet.x.toFixed(4) + ',' + st.predator.feet.z.toFixed(4));
+      g.step(1, true);
+    }
+    const board = document.getElementById('board')!;
+    return {
+      shown, clocks: clocks.size, moved: moved.size, after: st.phase,
+      countShown: getComputedStyle(document.getElementById('count')!).display,
+      left: board.querySelector('.pol')!.textContent, clock: document.getElementById('clock')!.textContent,
+      right: board.querySelector('.thf')!.textContent, batons: board.querySelectorAll('.baton:not(.gone)').length,
+      oldHud: !!document.getElementById('lives'),
+    };
+  });
+  // Assert
+  expect(seen.shown).toEqual(['3', '2', '1']);
+  expect(seen.clocks).toBe(1); // the clock does not run in the count
+  expect(seen.moved).toBe(1); // nor does anyone move
+  expect(seen.after).toBe('run');
+  expect(seen.countShown).toBe('none');
+  expect(seen.left).toBe('경찰?');
+  expect(seen.clock).toBe('3:00');
+  expect(seen.right).toBe('도둑');
+  expect(seen.batons).toBe(config.lives.value);
+  expect(seen.oldHud).toBe(false); // one board: no separate lives box
+  expect(errors).toEqual([]);
+});
+
+test('the results show who won and the match record: time lasted, surface changes, batons taken', async ({ page }) => {
+  // Arrange: a match as the thief, caught at once every life
+  const errors = await open(page, 'manual=1&render=cheap&seed=5&role=food');
+  const out = await page.evaluate(() => {
+    const g = window.game!;
+    type V = { copy(v: V): void };
+    type B = { feet: V; prev: V; n: V; surf: string };
+    g.press('Enter'); g.step(1, false);
+    const st = g.state as unknown as { phase: string; timeLeft: number; predator: B; food: B; player: { moves: number } };
+    // Act
+    for (let i = 0; i < 6000 && g.scene !== 'results'; i++) {
+      if (st.phase === 'run') { const p = st.predator, f = st.food; p.feet.copy(f.feet); p.prev.copy(f.feet); p.n.copy(f.n); p.surf = f.surf; }
+      g.step(1, i % 30 === 0); // the screens follow the drawn frames; a few are enough
+    }
+    g.step(1, true);
+    const text = (id: string): string => document.getElementById(id)!.textContent!;
+    return { scene: g.scene, head: text('resHead'), time: text('statTime'), moves: text('statMoves'), batons: text('statBatons'),
+      timeLeft: st.timeLeft, playerMoves: st.player.moves, shown: getComputedStyle(document.getElementById('resStats')!).display };
+  });
+  // Assert
+  expect(out.scene).toBe('results');
+  expect(out.head).toBe('패배');
+  expect(out.batons).toBe(`${config.lives.value}개`);
+  expect(out.moves).toBe(`${out.playerMoves}번`);
+  const held = Math.floor(config.match_time.value - out.timeLeft + 1e-6);
+  expect(out.time).toBe(`${Math.floor(held / 60)}:${String(held % 60).padStart(2, '0')}`);
+  expect(out.shown).not.toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('the whistle blows twice when the count ends, and not again on a restart after a catch', async ({ page }) => {
+  // Arrange: an AudioContext that counts the blasts (each blast starts one noise source)
+  await page.addInitScript(() => {
+    const ctx = new AudioContext(), w = window as unknown as { GAME_AUDIO: AudioContext; blasts: number };
+    w.blasts = 0;
+    const make = ctx.createBufferSource.bind(ctx);
+    ctx.createBufferSource = () => { w.blasts++; return make(); };
+    w.GAME_AUDIO = ctx;
+  });
+  const errors = await open(page, 'manual=1&render=cheap&seed=5&role=food');
+  await page.keyboard.press('Shift'); // a real key: the browser lets sound start only after one
+  // Act
+  const seen = await page.evaluate(() => {
+    const g = window.game!, w = window as unknown as { blasts: number };
+    type V = { copy(v: V): void };
+    type B = { feet: V; prev: V; n: V; surf: string };
+    g.press('Enter'); g.step(1, false);
+    const st = g.state as unknown as { phase: string; predator: B; food: B };
+    let inCount = -1;
+    for (let i = 0; i < 600 && st.phase !== 'run'; i++) { g.step(1, false); if (st.phase === 'count') inCount = w.blasts; }
+    const atStart = w.blasts;
+    const p = st.predator, f = st.food; // a catch, then on into the next life
+    p.feet.copy(f.feet); p.prev.copy(f.feet); p.n.copy(f.n); p.surf = f.surf;
+    let wasReady = false;
+    for (let i = 0; i < 600 && !(wasReady && st.phase === 'run'); i++) { g.step(1, false); if (st.phase === 'ready') wasReady = true; }
+    g.step(30, false); // a little into the new life
+    return { inCount, atStart, afterRestart: w.blasts, phase: wasReady ? 'restarted' : st.phase };
+  });
+  // Assert
+  expect(seen.inCount).toBe(0); // silent through the 3, 2, 1
+  expect(seen.atStart).toBe(2); // 삑, 삐익~
+  expect(seen.phase).toBe('restarted');
+  expect(seen.afterRestart).toBe(2); // no whistle for a restart
+  expect(errors).toEqual([]);
 });

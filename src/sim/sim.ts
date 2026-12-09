@@ -59,7 +59,7 @@ export function knobValue(t: Tune, knob: string): number {
 
 /** The ceiling on steps for one match: its clock, its pauses for every life, and room to spare. */
 function stepLimit(t: Tune): number {
-  return Math.ceil((t.role_intro + t.match_time + (t.lives + 1) * (t.catch_pause + t.ready_pause) + 10) / STEP);
+  return Math.ceil((t.role_intro + t.countdown + t.match_time + (t.lives + 1) * (t.catch_pause + t.ready_pause) + 10) / STEP);
 }
 
 /** Plays one match to its end, CPU against CPU, at the levels given. */
