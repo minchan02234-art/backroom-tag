@@ -7,6 +7,7 @@ import { STEP, fmtClock, rad, surfKey } from './game/rules';
 import * as W from './game/world';
 import * as M from './game/match';
 import type { World } from './game/types';
+import { Lamps } from './render/lamps';
 
 type Role = M.Role;
 type Diff = M.Diff;
@@ -127,14 +128,12 @@ const texBlob = canvasTex(64, 64, (g, w, h) => {
   r.addColorStop(0, 'rgba(20,14,0,0.55)'); r.addColorStop(1, 'rgba(20,14,0,0)');
   g.fillStyle = r; g.fillRect(0, 0, w, h);
 });
-const matWall = new THREE.MeshLambertMaterial({ map: texWall });
-const matFloor = new THREE.MeshLambertMaterial({ map: texFloor });
-const matCeil = new THREE.MeshLambertMaterial({ map: texCeil });
-const matLight = new THREE.MeshBasicMaterial({ map: texLight });
-
-scene3.add(new THREE.AmbientLight(0xfff1c0, 1.15));
-scene3.add(new THREE.HemisphereLight(0xfff7d6, 0x7a6a2c, 0.9));
-const sun = new THREE.DirectionalLight(0xfff6dc, 0.9); sun.position.set(0.35, 1, 0.22); scene3.add(sun);
+// The light: every ceiling panel lights the room as a real lamp (src/render/lamps.ts), not three.js lights.
+const lamps = new Lamps();
+const matWall = lamps.apply(new THREE.MeshLambertMaterial({ map: texWall }), 'room');
+const matFloor = lamps.apply(new THREE.MeshLambertMaterial({ map: texFloor }), 'room');
+const matCeil = lamps.apply(new THREE.MeshLambertMaterial({ map: texCeil }), 'room');
+const matLight = lamps.apply(new THREE.MeshBasicMaterial({ map: texLight }), 'glow');
 
 // ---- The map: src/game/match.ts makes it with the match, endless, and remakes what is past the fog; here it is drawn ----
 let world: World, worldGroup: THREE.Group | null = null;
@@ -209,6 +208,7 @@ function syncWorldMeshes(): void {
   }
   const counts: [THREE.InstancedMesh, number][] = [[d.pillars, np], [d.wallsH, nh], [d.wallsV, nv], [d.lamps, nl]];
   for (const [m, count] of counts) { m.count = count; m.instanceMatrix.needsUpdate = true; }
+  lamps.fill(w, ci - n / 2, cj - n / 2, n + 1, (h, i, j) => W.isOpen(w, h, i, j));
 }
 
 // ---- Figures: faceless, faceted, one flat colour each; drawn from tapered prisms ----
@@ -270,8 +270,8 @@ const UP = new V3(0, 1, 0);
 const hooks: M.Hooks<Runner> = {
   made(e) {
     const s = e.scale;
-    const mat = new THREE.MeshPhongMaterial({ color: COLORS[e.role], flatShading: true, shininess: 6, specular: 0x222222 });
-    const ghostMat = new THREE.MeshBasicMaterial({ color: COLORS[e.role], transparent: true, opacity: 0, depthWrite: false });
+    const mat = lamps.apply(new THREE.MeshPhongMaterial({ color: COLORS[e.role], flatShading: true, shininess: 6, specular: 0x222222 }), 'figure');
+    const ghostMat = lamps.apply(new THREE.MeshBasicMaterial({ color: COLORS[e.role], transparent: true, opacity: 0, depthWrite: false }), 'glow');
     const mesh = buildFigure(e.role, mat), ghost = buildFigure(e.role, ghostMat);
     mesh.scale.setScalar(s); ghost.visible = false;
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
@@ -482,7 +482,7 @@ function drawActors(alpha: number, still: number): void {
     const hgt = e.mesh.position.y + e.n.y * 0; // a soft shadow on the floor under the body
     e.blob.visible = true;
     e.blob.position.set(e.mesh.position.x + (e.surf === 'wall' ? e.n.x * e.h / 2 : 0), 0.02, e.mesh.position.z + (e.surf === 'wall' ? e.n.z * e.h / 2 : 0));
-    e.blob.material.opacity = e.surf === 'floor' ? 1 : 0.5 - Math.min(0.2, hgt * 0.05);
+    e.blob.material.opacity = e.surf === 'floor' ? 0.6 : 0.3 - Math.min(0.12, hgt * 0.03); // the contact shadow; the lamps cast the rest
     let glow = 0;
     if (state.phase === 'caught') { // the catch: a held beat, the predator flares, the food flickers
       const t = state.t * 30;
@@ -634,7 +634,13 @@ function drawFrame(): void {
   const see = sightOf(state.player.role); // the food sees less far
   if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
   syncWorldMeshes();
-  scenes[scene].draw(); drawUI(); renderer.render(scene3, camera);
+  scenes[scene].draw(); drawUI();
+  lamps.look(tune);
+  [state.predator, state.food].forEach((e, k) => { // each runner's soft shadow under every lamp near it
+    const p = e.mesh.position, half = e.h / 2;
+    lamps.runner(k, p.x + e.n.x * half, p.y + e.n.y * half, p.z + e.n.z * half, e.mesh.visible ? e.r * 1.6 : 0);
+  });
+  renderer.render(scene3, camera);
 }
 function frame(): void { tick(); requestAnimationFrame(frame); }
 // A headless browser on a time budget runs timers but almost no animation frames: a timer
