@@ -320,40 +320,64 @@ function syncWorldMeshes(): void {
   lamps.fill(w, ci - n / 2, cj - n / 2, n + 1, (h, i, j) => W.isOpen(w, h, i, j));
 }
 
-// ---- Figures: faceless, faceted, one flat colour each; drawn from tapered prisms ----
-// The predator is broad, long-armed and hunched with a wedge head; the food is slim and upright.
-function limb(mat: THREE.Material, rTop: number, rBot: number, len: number, sides: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, sides), mat);
-  m.position.y = -len / 2; return m;
+// ---- Figures: one faceless body for both roles, of planes only, in human proportions ----------
+// About 7.5 heads tall: hips at half height, shoulders at 4/5, arms down to mid-thigh. Each part
+// is a low prism whose corners are nudged a little (the same nudge for the same corner, so no
+// seams open), so the flat shading breaks into uneven planes. The predator is the same body,
+// scaled up by predator_scale, and red.
+/** Nudges each corner of a shape by a fixed amount from its place: uneven facets, no cracks. */
+function facet(geo: THREE.BufferGeometry, amt: number, seed: number): THREE.BufferGeometry {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = seed + x * 71.3 + y * 37.9 + z * 53.1;
+    p.setXYZ(i, x + (hash(k) - 0.5) * amt, y + (hash(k + 3.1) - 0.5) * amt, z + (hash(k + 6.7) - 0.5) * amt);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
-function buildFigure(kind: Role, mat: THREE.Material): Figure {
-  const P = kind === 'predator';
+/** A tapering limb segment hanging down from its joint: len long, flattened front to back by depth. */
+function limb(mat: THREE.Material, rTop: number, rBot: number, len: number, depth = 0.85, seed = 0): THREE.Mesh {
+  const g = new THREE.CylinderGeometry(rTop, rBot, len, 6, 2); g.translate(0, -len / 2, 0); g.scale(1, 1, depth);
+  return new THREE.Mesh(facet(g, Math.min(rTop, rBot) * 0.35, seed), mat);
+}
+/** A shape turned round the up axis from a side profile of [radius, height] points, flattened by depth. */
+function turned(mat: THREE.Material, profile: [number, number][], depth: number, seed: number): THREE.Mesh {
+  const g = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 7); g.scale(1, 1, depth);
+  return new THREE.Mesh(facet(g, 0.018, seed), mat);
+}
+/** One body. bulk 1 is the food's build; more widens the shoulders, chest and limbs (the predator's). */
+function buildFigure(mat: THREE.Material, bulk = 1): Figure {
+  const k = bulk, top = bulk * bulk; // the shoulders broaden more than the waist
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const legLen = 0.42, hipY = 0.86;
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(P ? 0.17 : 0.14, 0.11, 0.2, 5), mat);
-  pelvis.position.y = hipY + 0.02; pelvis.scale.z = 0.7; body.add(pelvis);
-  const chest = new THREE.Group(); chest.position.y = hipY + 0.1; body.add(chest);
-  chest.rotation.x = P ? 0.32 : 0.08; // the hunch
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(P ? 0.27 : 0.19, P ? 0.15 : 0.13, 0.5, P ? 4 : 5), mat);
-  torso.position.y = 0.25; torso.scale.z = P ? 0.62 : 0.6; chest.add(torso);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.1, 4), mat); neck.position.y = 0.54; chest.add(neck);
-  const head = P ? new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), mat) : new THREE.Mesh(new THREE.IcosahedronGeometry(0.125, 0), mat);
-  head.position.y = P ? 0.7 : 0.69; head.scale.set(P ? 0.8 : 0.88, P ? 1.25 : 1.15, P ? 1.05 : 0.95);
-  if (P) head.rotation.x = 0.25;
-  chest.add(head);
-  const parts: Parts = { body, chest };
+  const hipY = 0.9, thigh = 0.43, shin = 0.42;
+  // pelvis, from the hip joints up to the waist
+  const pelvis = turned(mat, [[0.02, 0.84], [0.11 * k, 0.86], [0.155 * k, 0.93], [0.145 * k, 1.0], [0.125 * k, 1.04], [0.02, 1.04]], 0.66, 1);
+  body.add(pelvis);
+  // the chest bends at the waist and carries the neck, the head and the arms
+  const chest = new THREE.Group(); chest.position.y = 1.0; body.add(chest);
+  chest.add(turned(mat, [[0.02, 0], [0.125 * k, 0.02], [0.14 * k, 0.12], [0.18 * top, 0.25], [0.215 * top, 0.34], [0.2 * top, 0.4], [0.075 * k, 0.445], [0.02, 0.445]], 0.58 * k, 2));
+  const neck = new THREE.Group(); neck.position.y = 0.42; chest.add(neck);
+  neck.add(limb(mat, 0.05 * k, 0.058 * k, 0.09, 0.9, 3)); neck.children[0].position.y += 0.09;
+  const head = new THREE.Group(); head.position.y = 0.075; neck.add(head);
+  const skull = new THREE.Mesh(facet(new THREE.IcosahedronGeometry(0.12, 0), 0.02, 4), mat);
+  skull.scale.set(0.8, 1.05, 0.95); skull.position.set(0, 0.125, 0.01); head.add(skull); // the cranium
+  const jaw = new THREE.Mesh(facet(new THREE.CylinderGeometry(0.075, 0.045, 0.1, 5), 0.015, 5), mat);
+  jaw.position.set(0, 0.04, 0.025); jaw.scale.z = 0.95; head.add(jaw); // the jaw, narrower to the chin
+  const parts: Parts = { body, chest, neck, head };
   for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(s * 0.085, hipY, 0); body.add(hip);
-    hip.add(limb(mat, 0.078, 0.055, legLen, 4));
-    const knee = new THREE.Group(); knee.position.y = -legLen; hip.add(knee);
-    knee.add(limb(mat, 0.055, 0.038, legLen + 0.02, 4));
-    const armLen = P ? 0.38 : 0.29, sh = new THREE.Group();
-    sh.position.set(s * (P ? 0.31 : 0.23), 0.46, 0); sh.rotation.z = s * (P ? 0.2 : 0.1); chest.add(sh);
-    sh.add(limb(mat, P ? 0.06 : 0.05, 0.042, armLen, 4));
-    const elbow = new THREE.Group(); elbow.position.y = -armLen; sh.add(elbow);
-    elbow.add(limb(mat, 0.042, P ? 0.05 : 0.03, armLen, 4)); // the predator's forearm flares to a blunt wedge
-    parts[s < 0 ? 'hipL' : 'hipR'] = hip; parts[s < 0 ? 'kneeL' : 'kneeR'] = knee;
-    parts[s < 0 ? 'shL' : 'shR'] = sh; parts[s < 0 ? 'elbL' : 'elbR'] = elbow;
+    const L = s < 0 ? 'L' : 'R';
+    const hip = new THREE.Group(); hip.position.set(s * 0.09 * k, hipY, 0); body.add(hip);
+    hip.add(limb(mat, 0.085 * k, 0.054 * k, thigh, 0.9, 10 + s));
+    const knee = new THREE.Group(); knee.position.y = -thigh; hip.add(knee);
+    knee.add(limb(mat, 0.052 * k, 0.034 * k, shin, 0.85, 12 + s));
+    const foot = new THREE.Mesh(facet(new THREE.BoxGeometry(0.085 * k, 0.06, 0.22), 0.012, 14 + s), mat);
+    foot.position.set(0, -shin - 0.02, 0.05); knee.add(foot);
+    const sh = new THREE.Group(); sh.position.set(s * 0.225 * top, 0.365, 0); sh.rotation.z = s * 0.07; chest.add(sh);
+    sh.add(limb(mat, 0.062 * top, 0.044 * k, 0.29, 0.85, 20 + s));
+    const elbow = new THREE.Group(); elbow.position.y = -0.29; sh.add(elbow);
+    elbow.add(limb(mat, 0.045 * k, 0.032 * k, 0.25, 0.8, 22 + s));
+    const hand = limb(mat, 0.032 * k, 0.024 * k, 0.09, 0.45, 24 + s); hand.position.y = -0.25; elbow.add(hand);
+    parts['hip' + L] = hip; parts['knee' + L] = knee; parts['sh' + L] = sh; parts['elb' + L] = elbow;
   }
   g.userData.parts = parts;
   return g;
@@ -370,9 +394,13 @@ function poseFigure(g: Figure, phase: number, amount: number, lean = 0): void {
   p.hipL.rotation.x = -s * 0.95; p.hipR.rotation.x = s * 0.95;
   p.kneeL.rotation.x = 0.15 + Math.max(0, c) * 1.35; p.kneeR.rotation.x = 0.15 + Math.max(0, -c) * 1.35;
   p.shL.rotation.x = s * 0.95; p.shR.rotation.x = -s * 0.95;
-  p.elbL.rotation.x = -0.35 - Math.min(1, amount) * 0.95 - Math.max(0, -s) * 0.35;
-  p.elbR.rotation.x = -0.35 - Math.min(1, amount) * 0.95 - Math.max(0, s) * 0.35;
+  // the elbows: nearly straight standing, bent near a right angle running, most on the forward swing
+  const bend = 0.12 + Math.min(1, amount) * 1.15;
+  p.elbL.rotation.x = -bend - Math.max(0, -s) * 0.4; p.elbR.rotation.x = -bend - Math.max(0, s) * 0.4;
   p.chest.rotation.y = -s * 0.22; // the shoulders twist against the hips
+  // the head: held level against the lean and the twist, and turned a little into a turn
+  p.head.rotation.y = -p.chest.rotation.y - lean * tune.head_turn;
+  p.head.rotation.x = -tune.run_lean * Math.min(1.4, amount) * 0.7;
   // the body: lower as the legs pass under it, up in the stride's flight, twice a cycle
   p.body.position.y = Math.abs(Math.sin(phase)) * tune.run_bob * Math.min(1.4, amount);
   p.body.rotation.x = tune.run_lean * Math.min(1.4, amount); // tipped forward at the feet
@@ -401,6 +429,8 @@ function copyPose(dst: Figure, src: Figure): void {
   for (const k in a) { a[k].rotation.copy(b[k].rotation); a[k].position.copy(b[k].position); }
   dst.position.copy(src.position); dst.quaternion.copy(src.quaternion); dst.scale.copy(src.scale);
 }
+/** How much bigger a runner is drawn than the body the rules test (the predator only; its hit body stays predator_scale). */
+function lookScale(e: { role: Role }): number { return e.role === 'predator' ? tune.predator_look_scale : 1; }
 const COLORS: Record<Role, number> = { predator: 0xd42a22, food: 0xf3f1ea };
 
 // ---- Runners: the rules are in src/game/match.ts; here each is given what draws it ---------
@@ -411,8 +441,9 @@ const hooks: M.Hooks<Runner> = {
     const s = e.scale;
     const mat = lamps.apply(new THREE.MeshPhongMaterial({ color: COLORS[e.role], flatShading: true, shininess: 6, specular: 0x222222 }), 'figure');
     const ghostMat = lamps.apply(new THREE.MeshBasicMaterial({ color: COLORS[e.role], transparent: true, opacity: 0, depthWrite: false }), 'glow');
-    const mesh = buildFigure(e.role, mat), ghost = buildFigure(e.role, ghostMat);
-    mesh.scale.setScalar(s); ghost.visible = false;
+    const bulk = e.role === 'predator' ? tune.predator_bulk : 1;
+    const mesh = buildFigure(mat, bulk), ghost = buildFigure(ghostMat, bulk);
+    mesh.scale.setScalar(s * lookScale(e)); ghost.visible = false;
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     actors.add(mesh, ghost, blob);
@@ -787,8 +818,8 @@ function drawFrame(): void {
   scenes[scene].draw(); drawUI();
   lamps.look(tune);
   [state.predator, state.food].forEach((e, k) => { // each runner's soft shadow under every lamp near it
-    const p = e.mesh.position, half = e.h / 2;
-    lamps.runner(k, p.x + e.n.x * half, p.y + e.n.y * half, p.z + e.n.z * half, e.mesh.visible ? e.r * 1.6 : 0);
+    const p = e.mesh.position, half = e.h * lookScale(e) / 2;
+    lamps.runner(k, p.x + e.n.x * half, p.y + e.n.y * half, p.z + e.n.z * half, e.mesh.visible ? e.r * lookScale(e) * 1.6 : 0);
   });
   renderer.render(scene3, camera);
 }

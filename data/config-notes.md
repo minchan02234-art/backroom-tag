@@ -40,6 +40,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `run_bob`: m, 발이 닿는 박자에 맞춰 몸이 위아래로 출렁이는 높이 (한 걸음 주기에 두 번)
 - `turn_lean`: 방향을 틀 때 몸이 트는 쪽으로 기우는 정도. 도는 빠르기(rad/s)에 곱한다
 - `turn_lean_max`: rad, 방향을 틀 때 기우는 최대 각도. 순간이동이나 벽 모서리를 돌 때는 기울지 않고 바로 선다
+- `head_turn`: 방향을 틀 때 머리가 트는 쪽으로 돌아가는 정도. 몸이 기우는 각도(turn_lean)에 곱한다 (1.2면 몸이 최대로 기울 때 머리는 약 20도 돈다). 머리는 어깨의 비틀림과 앞으로 숙인 몸을 되받아 앞을 본다
 - `afterimage_time`: s, 순간이동 잔상
 
 ---- 맵 ----
@@ -56,6 +57,8 @@ holds no comments. The values themselves are in `data/config.json`.
 - `body_height`: m, 푸드 키
 - `body_radius`: m, 닿음 판정 반지름
 - `predator_scale`: 푸드 대비 [지시문]
+- `predator_look_scale`: 프레데터가 그려지는 크기의 배율. predator_scale 위에 곱해진다 (1.1이면 판정 크기의 1.1배로 보인다). 판정 범위는 바뀌지 않는다
+- `predator_bulk`: 프레데터의 체격. 1이면 푸드와 같은 몸이고, 클수록 어깨와 가슴(이 값의 제곱만큼), 팔다리와 허리가 두꺼워진다. 머리 크기는 그대로
 
 ---- 카메라 ----
 - `cam_distance`: m, 뒤로 떨어진 거리 (고정)
