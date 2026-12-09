@@ -245,3 +245,63 @@ test('the whistle blows twice when the count ends, and not again on a restart af
   expect(seen.afterRestart).toBe(2); // no whistle for a restart
   expect(errors).toEqual([]);
 });
+
+/** Where the poster image is drawn and what of the lobby shows, as the page has it. */
+async function lobbyShot(page: Page): Promise<{ img: { x: number; y: number; w: number; h: number }; loaded: boolean; natural: number; inline: boolean;
+  poster: string; title: string; buttons: number; vw: number; vh: number }> {
+  return page.evaluate(async () => {
+    const img = document.getElementById('posterImg') as HTMLImageElement;
+    await img.decode().catch(() => undefined);
+    for (let i = 0; i < 2; i++) await new Promise(r => requestAnimationFrame(r)); // a resize is laid out
+    const r = img.getBoundingClientRect(), shown = (id: string): string => getComputedStyle(document.getElementById(id)!).display;
+    return { img: { x: r.x, y: r.y, w: r.width, h: r.height }, loaded: img.complete && img.naturalWidth > 0, natural: img.naturalWidth,
+      inline: img.src.startsWith('data:'), poster: shown('poster'), title: shown('title'),
+      buttons: [...document.querySelectorAll('#plays button')].filter(b => (b as HTMLElement).offsetParent !== null).length, vw: innerWidth, vh: innerHeight };
+  });
+}
+/** The kept part of the poster (src/ui/poster.ts POSTER_KEEP) lies inside the window. */
+function keptInside(s: Awaited<ReturnType<typeof lobbyShot>>): boolean {
+  const k = { x: 0.13, y: 0.19, w: 0.77, h: 0.78 }, e = 1;
+  const x0 = s.img.x + k.x * s.img.w, x1 = x0 + k.w * s.img.w, y0 = s.img.y + k.y * s.img.h, y1 = y0 + k.h * s.img.h;
+  return x0 >= -e && x1 <= s.vw + e && y0 >= -e && y1 <= s.vh + e;
+}
+
+test('the lobby shows the poster under its title and buttons, from inside the file, with both runners whole at any window size @boot', async ({ page }) => {
+  // Arrange
+  const errors = await open(page, 'manual=1&render=cheap');
+  // Act and assert, at a wide, a laptop and an upright window
+  for (const [w, h] of [[1280, 720], [1440, 900], [600, 900]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const s = await lobbyShot(page);
+    expect(s.loaded).toBe(true);
+    expect(s.natural).toBe(1672);
+    expect(s.inline).toBe(true); // in the file itself: no network needed
+    expect(s.poster).not.toBe('none');
+    expect(s.title).not.toBe('none');
+    expect(s.buttons).toBe(3);
+    expect(s.img.w / s.img.h).toBeCloseTo(1672 / 941, 2);
+    expect(keptInside(s)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('?poster shows the picture alone, with no title or buttons', async ({ page }) => {
+  // Arrange
+  const errors = await open(page, 'manual=1&render=cheap&poster');
+  // Act
+  const s = await lobbyShot(page);
+  // Assert
+  expect(s.loaded).toBe(true);
+  expect(s.poster).not.toBe('none');
+  expect(s.title).toBe('none');
+  expect(s.buttons).toBe(0);
+  expect(s.img.x).toBeLessThanOrEqual(0); expect(s.img.x + s.img.w).toBeGreaterThanOrEqual(s.vw); // fills a 16:9 window
+  expect(keptInside(s)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('the poster is gone once a match starts', async ({ page }) => {
+  await open(page, 'manual=1&render=cheap&seed=5&role=food');
+  const shown = await page.evaluate(() => { window.game!.press('Enter'); window.game!.step(1, true); return getComputedStyle(document.getElementById('poster')!).display; });
+  expect(shown).toBe('none');
+});

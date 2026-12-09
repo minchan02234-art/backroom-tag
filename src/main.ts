@@ -9,6 +9,7 @@ import * as M from './game/match';
 import * as T from './game/tentacle';
 import { countNumber, matchRecord } from './game/record';
 import { Whistle, startsPlay } from './audio/whistle';
+import { posterFit } from './ui/poster';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
 import { Dust } from './render/dust';
@@ -805,7 +806,7 @@ function drawUI(): void {
   if (ui.scene !== scene || ui.phase !== state.phase) {
     ui.scene = scene; ui.phase = state.phase;
     const on = (id: string, v: boolean) => $(id).classList.toggle('on', v);
-    on('title', scene === 'title'); on('pause', scene === 'pause'); on('results', scene === 'results');
+    on('title', scene === 'title'); on('poster', scene === 'title'); on('pause', scene === 'pause'); on('results', scene === 'results');
     on('labels', scene === 'figures');
     on('hud', scene === 'play' || scene === 'pause' || scene === 'results');
     on('intro', scene === 'play' && state.phase === 'intro');
@@ -983,6 +984,19 @@ install({
 });
 
 scene = (params.get('scene') || 'title') as SceneName;
+
+// ---- The lobby's poster (assets/lobby/poster.webp): over the 3D title view, under the buttons ----
+const POSTER_URL = new URL('../assets/lobby/poster.webp', import.meta.url).href;
+/** Sizes and places the poster for the window: filled, its shape kept, both runners never cut. */
+function layoutPoster(): void {
+  const b = posterFit(innerWidth, innerHeight), img = $('posterImg') as HTMLImageElement;
+  img.style.left = b.x + 'px'; img.style.top = b.y + 'px'; img.style.width = b.w + 'px'; img.style.height = b.h + 'px';
+}
+($('posterImg') as HTMLImageElement).src = POSTER_URL;
+($('poster').querySelector('.fill') as HTMLElement).style.backgroundImage = `url("${POSTER_URL}")`;
+if (params.has('poster')) document.body.classList.add('poster-only'); // ?poster: the picture alone
+layoutPoster();
+addEventListener('resize', layoutPoster);
 reset();
 last = clock.now();
 if (manual) drawFrame();

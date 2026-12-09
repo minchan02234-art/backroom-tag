@@ -46,6 +46,17 @@
   #minimap { position: absolute; right: 3vw; bottom: 3.4vh; border-radius: 50%; }
   #dark { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: #000; }
 
+  /* The lobby's poster, behind the title: the picture whole and sharp, a blurred copy round it */
+  #poster { overflow: hidden; background: #1a1608; }
+  #poster .fill { position: absolute; inset: -4vh; background-size: cover; background-position: center;
+    filter: blur(2.4vh) brightness(0.55); }
+  #posterImg { position: absolute; display: block; }
+  #title { background: linear-gradient(rgba(12, 10, 4, 0.30), rgba(12, 10, 4, 0.20) 45%, rgba(12, 10, 4, 0.62)); }
+  #title p, #title .keys, #title .cap { text-shadow: 0 0.2vh 0.6vh rgba(0, 0, 0, 0.85); }
+  /* ?poster: the picture alone, no title or buttons */
+  body.poster-only #title, body.poster-only #hud, body.poster-only #labels { display: none !important; }
+  body.poster-only #poster { display: flex; }
+
   /* Title, role call, pause, results: HTML over the scene */
   .screen { flex-direction: column; align-items: center; justify-content: center; text-align: center;
     background: rgba(22, 19, 8, 0.78); }
@@ -90,6 +101,7 @@
 <div id="count" class="layer"><div id="countNum"></div></div>
 <div id="dark"></div>
 
+<div id="poster" class="layer"><div class="fill"></div><img id="posterImg" alt=""></div>
 <div id="title" class="layer screen">
   <h1>경찰?과 도둑</h1>
   <p>바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>

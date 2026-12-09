@@ -30,3 +30,8 @@
   tool: "macOS sips: the 1024 px Color map cut to 512 px, JPEG quality 82; recoloured and stained in the game's code"
   date: 2026-12-09
   ships: true
+- path: assets/lobby/poster.webp
+  origin: you
+  tool: "supplied by the developer in chat as the lobby background (1672 x 941 WebP, 160 KB); kept as given, not re-encoded. How it was made is not recorded: fill in the source and licence if it came from a generator or someone else"
+  date: 2026-12-09
+  ships: true
