@@ -23,6 +23,8 @@ type Runner = M.Runner & {
   readonly mat: THREE.MeshPhongMaterial; readonly ghostMat: THREE.MeshBasicMaterial; readonly vq: THREE.Quaternion;
   /** The predator's catch tentacles (the food has none). */
   readonly tent: THREE.Group;
+  /** The thief's baton once a tentacle has taken it from the hand (the predator has none). */
+  readonly loose: THREE.Mesh;
 };
 /** The match as a check reads it (window.game.state). */
 type State = M.State<Runner>;
@@ -348,8 +350,17 @@ function turned(mat: THREE.Material, profile: [number, number][], depth: number,
   const g = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 7); g.scale(1, 1, depth);
   return new THREE.Mesh(facet(g, 0.018, seed), mat);
 }
-/** One body. bulk 1 is the food's build; more widens the shoulders, chest and limbs (the predator's). */
-function buildFigure(mat: THREE.Material, bulk = 1): Figure {
+/** The thief's red baton: a short cylinder along its own z, centred on the grip. Sizes from data/config.json. */
+function buildBaton(mat: THREE.Material): THREE.Mesh {
+  const g = new THREE.CylinderGeometry(tune.baton_width, tune.baton_width, tune.baton_length, 8, 1); g.rotateX(Math.PI / 2);
+  return new THREE.Mesh(g, mat);
+}
+/**
+ * One body. bulk 1 is the food's build; more widens the shoulders, chest and limbs (the predator's).
+ * With batonMat the right hand (the figure faces +z, so its right is -x) grips a baton: it hangs
+ * in the elbow's frame, so it swings with the arm on the floor, the walls and the ceiling alike.
+ */
+function buildFigure(mat: THREE.Material, bulk = 1, batonMat?: THREE.Material): Figure {
   const k = bulk, top = bulk * bulk; // the shoulders broaden more than the waist
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const hipY = 0.9, thigh = 0.43, shin = 0.42;
@@ -380,6 +391,10 @@ function buildFigure(mat: THREE.Material, bulk = 1): Figure {
     const elbow = new THREE.Group(); elbow.position.y = -0.29; sh.add(elbow);
     elbow.add(limb(mat, 0.045 * k, 0.032 * k, 0.25, 0.8, 22 + s));
     const hand = limb(mat, 0.032 * k, 0.024 * k, 0.09, 0.45, 24 + s); hand.position.y = -0.25; elbow.add(hand);
+    if (batonMat && s < 0) { // the right hand's fist, round the middle of the baton
+      const grip = new THREE.Group(); grip.position.set(0, -0.3, 0.01); grip.add(buildBaton(batonMat)); elbow.add(grip);
+      parts.baton = grip;
+    }
     parts['hip' + L] = hip; parts['knee' + L] = knee; parts['sh' + L] = sh; parts['elb' + L] = elbow;
   }
   g.userData.parts = parts;
@@ -435,6 +450,8 @@ function copyPose(dst: Figure, src: Figure): void {
 /** How much bigger a runner is drawn than the body the rules test (the predator only; its hit body stays predator_scale). */
 function lookScale(e: { role: Role }): number { return e.role === 'predator' ? tune.predator_look_scale : 1; }
 const COLORS: Record<Role, number> = { predator: 0xd42a22, food: 0xf3f1ea };
+/** The thief's baton: the same red as the police?. */
+const BATON_RED = COLORS.predator;
 
 // ---- The catch: tentacles out of the predator, wound round the food (src/game/tentacle.ts) ----
 /** Pieces along one tentacle: one between each two of its points. */
@@ -445,21 +462,44 @@ const TENT_PIECES = T.REACH_POINTS + T.COIL_POINTS;
  */
 function buildTentacles(mat: THREE.Material): THREE.Group {
   const g = new THREE.Group(); g.visible = false;
-  for (let i = 0; i < CONFIG.tentacle_count.max; i++) {
+  const chain = (pieces: number, seed: number): THREE.Group => {
     const strand = new THREE.Group();
-    for (let j = 0; j < TENT_PIECES; j++) {
+    for (let j = 0; j < pieces; j++) {
       const geo = new THREE.CylinderGeometry(1, 1, 1, 5, 1); geo.translate(0, 0.5, 0);
-      strand.add(new THREE.Mesh(facet(geo, 0.25, 40 + i * 31 + j), mat));
+      strand.add(new THREE.Mesh(facet(geo, 0.25, seed + j), mat));
     }
     g.add(strand);
-  }
+    return strand;
+  };
+  const strands: THREE.Group[] = [];
+  for (let i = 0; i < CONFIG.tentacle_count.max; i++) strands.push(chain(TENT_PIECES, 40 + i * 31));
+  g.userData.strands = strands;
+  g.userData.snatch = chain(T.REACH_POINTS, 900); // one more, for the baton
   return g;
 }
-const _ta = new V3(), _tb = new V3(), _tq = new THREE.Quaternion();
-/** Lays the tentacles along the beat's reach and wrap, from the predator to the food. */
-function poseTentacles(p: Runner, f: Runner, beat: T.Beat): void {
+/** Lays a chain of pieces along points, tapering from the root; pieces past the points hide. */
+function layChain(strand: THREE.Object3D, pts: T.Pt[], taperOver: number): void {
+  strand.children.forEach((piece, j) => {
+    piece.visible = j + 1 < pts.length;
+    if (!piece.visible) return;
+    _ta.set(pts[j].x, pts[j].y, pts[j].z); _tb.set(pts[j + 1].x, pts[j + 1].y, pts[j + 1].z).sub(_ta);
+    const len = _tb.length(), w = tune.tentacle_width * (1 - 0.75 * j / taperOver);
+    if (len < 1e-4) { piece.visible = false; return; }
+    piece.position.copy(_ta); piece.quaternion.copy(_tq.setFromUnitVectors(UP, _tb.normalize()));
+    piece.scale.set(w, len * 1.1, w); // a little overlap, so the chain shows no gaps at its bends
+  });
+}
+const _ta = new V3(), _tb = new V3(), _tq = new THREE.Quaternion(), _hand = new V3();
+/**
+ * Lays the tentacles along the beat's reach and wrap, from the predator to the food, and the one
+ * more that takes the baton: the baton leaves the hand when that tentacle closes on it. taken
+ * holds the baton out of the hand with no tentacle shown (after the last catch).
+ */
+function poseTentacles(p: Runner, f: Runner, beat: T.Beat, taken = false): void {
   const g: THREE.Group = p.tent, n = Math.round(tune.tentacle_count);
+  const grip: THREE.Group = f.mesh.userData.parts.baton;
   g.visible = beat.reach > 0;
+  grip.visible = !taken; f.loose.visible = false;
   if (!g.visible) return;
   const grab: T.Grab = {
     from: p.feet, fromUp: p.n, fromH: p.h * lookScale(p),
@@ -468,20 +508,25 @@ function poseTentacles(p: Runner, f: Runner, beat: T.Beat): void {
     over: (p.surf === 'wall' ? world.cw : world.H) - 0.2,
     side: (p.surf === 'wall' ? world.H : world.cw) * 0.45,
   };
-  g.children.forEach((strand, i) => {
+  (g.userData.strands as THREE.Group[]).forEach((strand, i) => {
     strand.visible = i < n;
-    if (!strand.visible) return;
-    const pts = T.tentaclePoints(i, n, grab, beat.reach, beat.wrap);
-    strand.children.forEach((piece, j) => {
-      piece.visible = j + 1 < pts.length;
-      if (!piece.visible) return;
-      _ta.set(pts[j].x, pts[j].y, pts[j].z); _tb.set(pts[j + 1].x, pts[j + 1].y, pts[j + 1].z).sub(_ta);
-      const len = _tb.length(), w = tune.tentacle_width * (1 - 0.75 * j / TENT_PIECES);
-      if (len < 1e-4) { piece.visible = false; return; }
-      piece.position.copy(_ta); piece.quaternion.copy(_tq.setFromUnitVectors(UP, _tb.normalize()));
-      piece.scale.set(w, len * 1.1, w); // a little overlap, so the chain shows no gaps at its bends
-    });
+    if (strand.visible) layChain(strand, T.tentaclePoints(i, n, grab, beat.reach, beat.wrap), TENT_PIECES);
   });
+  // the baton: where the hand holds it now, then wherever the snatching tip carries it
+  f.mesh.updateMatrixWorld(true); grip.getWorldPosition(_hand);
+  const sn = T.snatchPoints(grab, { x: _hand.x, y: _hand.y, z: _hand.z }, beat.reach, beat.wrap, tune.tentacle_snatch_pull);
+  layChain(g.userData.snatch, sn.pts, T.REACH_POINTS);
+  grip.visible = !sn.holds;
+  f.loose.visible = sn.holds;
+  if (sn.holds) { // gripped across the tip, as the fist held it across the forearm
+    const a = sn.pts[sn.pts.length - 2], b = sn.tip;
+    _tb.set(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (_tb.lengthSq() < 1e-8) _tb.set(0, 1, 0);
+    _ta.copy(_tb).cross(f.n); if (_ta.lengthSq() < 1e-8) _ta.set(1, 0, 0);
+    f.loose.position.set(b.x, b.y, b.z);
+    f.loose.quaternion.setFromUnitVectors(_tc.set(0, 0, 1), _ta.normalize());
+    f.loose.scale.setScalar(f.mesh.scale.x);
+  }
 }
 /** The catch beat now, from the 'caught' phase's time left. */
 function beatNow(): T.Beat {
@@ -497,12 +542,15 @@ const hooks: M.Hooks<Runner> = {
     const mat = lamps.apply(new THREE.MeshPhongMaterial({ color: COLORS[e.role], flatShading: true, shininess: 6, specular: 0x222222 }), 'figure');
     const ghostMat = lamps.apply(new THREE.MeshBasicMaterial({ color: COLORS[e.role], transparent: true, opacity: 0, depthWrite: false }), 'glow');
     const bulk = e.role === 'predator' ? tune.predator_bulk : 1;
-    const mesh = buildFigure(mat, bulk), ghost = buildFigure(ghostMat, bulk);
+    const thief = e.role === 'food';
+    const batonMat = thief ? lamps.apply(new THREE.MeshPhongMaterial({ color: BATON_RED, flatShading: true, shininess: 10, specular: 0x222222 }), 'figure') : undefined;
+    const mesh = buildFigure(mat, bulk, batonMat), ghost = buildFigure(ghostMat, bulk, thief ? ghostMat : undefined);
     mesh.scale.setScalar(s * lookScale(e)); ghost.visible = false;
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     actors.add(mesh, ghost, blob);
     if (e.role === 'predator') { const tent = buildTentacles(mat); actors.add(tent); Object.defineProperty(e, 'tent', { value: tent, enumerable: false }); }
+    if (thief) { const loose = buildBaton(batonMat!); loose.visible = false; actors.add(loose); Object.defineProperty(e, 'loose', { value: loose, enumerable: false }); }
     // what draws the runner stays out of the state a check reads
     for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
       Object.defineProperty(e, k, { value: v, enumerable: false });
@@ -726,7 +774,9 @@ function drawActors(alpha: number, still: number): void {
     e.mat.emissive.setRGB(glow * 0.7, glow * 0.05, glow * 0.03);
   }
   // the catch: the tentacles reach and wind, only now; no other phase shows them
-  poseTentacles(state.predator, state.food, state.phase === 'caught' ? beatNow() : { reach: 0, wrap: 0, dark: 0 });
+  // after the last catch the baton stays taken; a new life starts with a new one in hand
+  poseTentacles(state.predator, state.food, state.phase === 'caught' ? beatNow() : { reach: 0, wrap: 0, dark: 0 },
+    state.phase === 'done' && state.winner === 'predator');
 }
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
@@ -754,18 +804,18 @@ function drawUI(): void {
     on('intro', scene === 'play' && state.phase === 'intro');
     if (state.phase === 'intro') {
       const P = state.role === 'predator';
-      $('introRole').innerHTML = P ? '당신은 <span class="pred">프레데터</span>입니다' : '당신은 <span class="food">푸드</span>입니다';
-      $('introGoal').textContent = P ? `${fmtClock(tune.match_time)} 안에 푸드를 ${tune.lives}번 잡으세요` : `${fmtClock(tune.match_time)} 동안 잡히지 말고 버티세요`;
+      $('introRole').innerHTML = P ? '당신은 <span class="pred">경찰?</span>입니다' : '당신은 <span class="food">도둑</span>입니다';
+      $('introGoal').textContent = P ? `${fmtClock(tune.match_time)} 안에 도둑을 ${tune.lives}번 잡으세요` : `${fmtClock(tune.match_time)} 동안 잡히지 말고 버티세요`;
     }
     if (scene === 'results') {
       const won = state.winner === state.role, P = state.role === 'predator';
       $('resHead').textContent = won ? '승리!' : '패배';
       $('resHead').className = won ? 'food' : 'pred';
       $('resWhy').textContent = state.winner === 'food'
-        ? (P ? '푸드가 끝까지 버텼습니다' : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
-        : (P ? `푸드를 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
+        ? (P ? '도둑이 끝까지 버텼습니다' : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
+        : (P ? `도둑을 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
       const names: Record<Diff, string> = { easy: '쉬움', mid: '중간', hard: '어려움' };
-      $('resStat').textContent = `역할: ${P ? '프레데터' : '푸드'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmtClock(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
+      $('resStat').textContent = `역할: ${P ? '경찰?' : '도둑'} · 잡은/잡힌 횟수: ${state.catches} · 남은 시간: ${fmtClock(state.timeLeft)} · CPU: ${names[state.difficulty]}`;
     }
   }
   if (scene === 'play' || scene === 'pause' || scene === 'results') drawMap();

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
 import { newMatch, stepMatch, type Tune } from '../../src/game/match';
 import { STEP } from '../../src/game/rules';
-import { COIL_POINTS, LOOP_FLOOR, REACH_POINTS, catchBeat, darkLifting, strandSlot, tentaclePoints, type Grab, type Pt } from '../../src/game/tentacle';
+import { COIL_POINTS, LOOP_FLOOR, REACH_POINTS, catchBeat, darkLifting, snatchPoints, strandSlot, tentaclePoints, type Grab, type Pt } from '../../src/game/tentacle';
 
 /** The shipped tuning values, from data/config.json. */
 function shipped(): Tune {
@@ -12,7 +12,7 @@ function shipped(): Tune {
   return t as Tune;
 }
 const TOTAL = config.catch_pause.value, FADE = config.catch_fade.value, SHARE = config.tentacle_reach_share.value;
-const N = config.tentacle_count.value;
+const N = config.tentacle_count.value, PULL = config.tentacle_snatch_pull.value;
 
 /** A predator and a food 1.2 m apart on the floor, both standing up. */
 function floorGrab(): Grab {
@@ -165,6 +165,59 @@ describe('a tentacle', () => {
     const g = floorGrab(), roots = Array.from({ length: N }, (_, i) => tentaclePoints(i, N, g, 1, 1)[0]);
     for (let a = 0; a < N; a++) for (let b = a + 1; b < N; b++) expect(dist(roots[a], roots[b])).toBeGreaterThan(0.01);
   });
+});
+
+describe('the tentacle that takes the baton', () => {
+  /** The thief's right hand, at waist height out to the +z side of the line between them. */
+  const HAND: Pt = { x: 1.25, y: 0.95, z: 0.3 };
+
+  it('is not out before the catch beat starts: its tip is its root on the police?', () => {
+    const g = floorGrab(), sn = snatchPoints(g, HAND, 0, 0, PULL);
+    expect(sn.holds).toBe(false);
+    for (const q of sn.pts) expect(dist(q, sn.pts[0])).toBeCloseTo(0, 9);
+    expect(sn.pts[0].y).toBeGreaterThan(g.fromH * 0.5);
+    expect(sn.pts[0].y).toBeLessThan(g.fromH * 0.75);
+  });
+
+  it('leaves the baton in the hand while it is still reaching', () => {
+    const sn = snatchPoints(floorGrab(), HAND, 0.6, 0, PULL);
+    expect(sn.holds).toBe(false);
+    expect(dist(sn.tip, HAND)).toBeGreaterThan(0.05);
+  });
+
+  it('closes on the baton exactly at the hand once fully reached', () => {
+    const sn = snatchPoints(floorGrab(), HAND, 1, 0, PULL);
+    expect(sn.holds).toBe(true);
+    expect(dist(sn.tip, HAND)).toBeCloseTo(0, 9);
+  });
+
+  it('draws the baton back toward the police? through the wind, by tentacle_snatch_pull of the way', () => {
+    // Arrange
+    const g = floorGrab(), root = snatchPoints(g, HAND, 0, 0, PULL).pts[0];
+    // Act
+    const pulled = snatchPoints(g, HAND, 1, 1, PULL), stays = snatchPoints(g, HAND, 1, 1, 0);
+    // Assert
+    expect(pulled.holds).toBe(true);
+    expect(dist(pulled.tip, root)).toBeLessThan(dist(HAND, root));
+    expect(dist(stays.tip, HAND)).toBeCloseTo(0, 9); // no pull: it keeps the baton at the hand
+  });
+
+  it('loops out on the hand\'s side, and swaps sides with the hand', () => {
+    const g = floorGrab(), other: Pt = { ...HAND, z: -HAND.z };
+    const reachZ = (h: Pt): number[] => snatchPoints(g, h, 1, 0, PULL).pts.map(q => q.z);
+    expect(Math.max(...reachZ(HAND))).toBeGreaterThan(0.5);
+    expect(Math.min(...reachZ(other))).toBeLessThan(-0.5);
+  });
+
+  it('stays above the floor, under the ceiling and inside the corridor', () => {
+    const g = floorGrab();
+    for (const w of [0, 0.5, 1]) for (const q of snatchPoints(g, HAND, 1, w, PULL).pts) {
+      expect(q.y).toBeGreaterThanOrEqual(LOOP_FLOOR - 1e-9);
+      expect(q.y).toBeLessThanOrEqual(g.over + 1e-9);
+      expect(Math.abs(q.z)).toBeLessThanOrEqual(g.side + 1e-9);
+    }
+  });
+
 });
 
 describe('the caught phase the tentacles are drawn in', () => {

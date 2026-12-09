@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>백룸 태그</title>
-<meta name="claude:search" content="A one-on-one 3D game of tag against the computer in endless yellow backrooms corridors. One runner is the red predator, the other the white food; both run on the floor, the walls and the ceiling and teleport between them with one button. The food must last three minutes; the predator must catch it three times.">
+<title>경찰?과 도둑</title>
+<meta name="claude:search" content="A one-on-one 3D game of tag against the computer in endless yellow backrooms corridors. One runner is the red police officer, the other the white thief holding a red baton; both run on the floor, the walls and the ceiling and teleport between them with one button. The thief must last three minutes; the police must catch it three times.">
 <style>
   html, body { margin: 0; height: 100%; background: #1a1608; overflow: hidden; }
   body { font-variant-numeric: tabular-nums; color: #f6f3e6;
@@ -64,12 +64,12 @@
 <div id="hud" class="layer">
   <div id="clock">3:00</div>
   <canvas id="minimap"></canvas>
-  <div id="lives"><b>FOOD</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
+  <div id="lives"><b>도둑</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
 </div>
 <div id="dark"></div>
 
 <div id="title" class="layer screen">
-  <h1>백룸 태그</h1>
+  <h1>경찰?과 도둑</h1>
   <p>바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>
   <div class="menu" id="diffRow">
     <span class="cap">CPU 난이도</span>
@@ -82,8 +82,8 @@
   <div class="menu" id="playRow">
     <span class="cap">플레이</span>
     <div class="row" id="plays">
-      <button data-play="predator">프레데터로 플레이</button>
-      <button data-play="food">푸드로 플레이</button>
+      <button data-play="predator">경찰?로 플레이</button>
+      <button data-play="food">도둑으로 플레이</button>
       <button data-play="random">랜덤으로 플레이</button>
     </div>
   </div>
@@ -119,7 +119,7 @@
   <button id="toTitleBtn">T: 타이틀로</button>
 </div>
 
-<div id="labels" class="layer"><span class="pred">프레데터</span><span class="food">푸드</span></div>
+<div id="labels" class="layer"><span class="pred">경찰?</span><span class="food">도둑</span></div>
 
 <script type="module" src="./src/main.ts"></script>
 </body>

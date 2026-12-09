@@ -13,6 +13,9 @@ holds no comments. The values themselves are in `data/config.json`.
 - `tentacle_count`: 잡힐 때 프레데터 몸에서 뻗어 나오는 촉수 가닥 수
 - `tentacle_reach_share`: 어두워지기 전 시간 중 촉수가 푸드까지 뻗는 데 쓰는 몫. 나머지 동안 휘감는다
 - `tentacle_width`: m, 촉수 뿌리의 굵기 (끝으로 갈수록 가늘어진다). 보이는 것만 바뀌고 판정에는 영향 없음
+- `tentacle_snatch_pull`: 잡을 때 기존 촉수와 별도로 한 가닥 더 뻗어 나와 도둑의 바톤을 빼앗는 촉수가, 바톤을 쥔 뒤 경찰? 쪽으로 끌고 돌아가는 몫 (0이면 손 옆에 그대로, 1이면 뿌리까지). 다시 시작하면 도둑은 새 바톤을 쥐고 있다
+- `baton_length`: m, 도둑이 오른손에 쥐고 달리는 빨간 바톤의 길이. 보이는 것만 바뀌고 판정에는 영향 없음. 다음 판부터 적용
+- `baton_width`: m, 바톤의 반지름. 다음 판부터 적용
 - `ready_pause`: s, 다시 놓인 뒤 출발 전 멈춤
 - `role_intro`: s, 역할 발표
 - `restart_distance`: m, 다시 시작할 때 벌리는 거리 [지시문]

@@ -98,38 +98,15 @@ export function strandSlot(i: number, n: number): { ang: number; k: number } {
  */
 export function tentaclePoints(i: number, n: number, g: Grab, reach: number, wrap: number): Pt[] {
   const { ang, k } = strandSlot(i, n);
-  const up = norm(g.fromUp), fup = norm(g.toUp), [fa, fb] = sides(fup);
-  // the line from the predator to the food, flat along the surface they share, and its sideways
-  let d = sub(g.to, g.from); d = sub(d, { x: up.x * dot(d, up), y: up.y * dot(d, up), z: up.z * dot(d, up) });
-  const gap = Math.hypot(d.x, d.y, d.z);
-  d = gap > 1e-6 ? norm(d) : sides(up)[0];
-  const across = cross(up, d);
+  const f = frameOf(g), fup = norm(g.toUp), [fa, fb] = sides(fup);
   const swingUp = Math.sin(ang), swingSide = Math.cos(ang);
   // the root: at its share of the predator's height, on the side it swings to, a little behind
-  const root = add(add(add(g.from, up, g.fromH * (0.06 + 0.88 * k)), across, swingSide * 0.2), d, -0.12);
+  const root = rootAt(g, f, k, swingSide);
   // where it meets the food: at its band's height, on its own side of the body
   const band = g.toH * (0.08 + 0.84 * k), coilAt = Math.atan2(swingSide, -1) + i * 0.7;
   const onCoil = (a: number, rise: number): Pt =>
     add(add(add(g.to, fup, band + rise), fa, Math.cos(a) * g.coilR), fb, Math.sin(a) * g.coilR);
-  const meet = onCoil(coilAt, 0);
-  // the loop: two pulls out to its side of the line, the first behind the predator, the second
-  // past the food, so the strand bows wide and comes round into the food from out there
-  const size = Math.max(gap, g.fromH * 0.6) * 0.9;
-  const pull = (from: Pt, back: number, mul: number): Pt => {
-    let c = add(add(add(from, d, back * size), across, Math.max(-g.side, Math.min(g.side, swingSide * size * mul))), up, swingUp * size * mul);
-    const h = dot(sub(c, g.from), up), keep = Math.max(LOOP_FLOOR, Math.min(g.over, h)); // within the floor and the ceiling
-    c = add(c, up, keep - h);
-    return c;
-  };
-  const c1 = pull(root, -0.35, 1.1), c2 = pull(meet, 0.25, 0.9);
-  const bez = (s: number): Pt => {
-    const u = 1 - s, a = u * u * u, b = 3 * u * u * s, c = 3 * u * s * s, e = s * s * s;
-    return {
-      x: a * root.x + b * c1.x + c * c2.x + e * meet.x,
-      y: a * root.y + b * c1.y + c * c2.y + e * meet.y,
-      z: a * root.z + b * c1.z + c * c2.z + e * meet.z,
-    };
-  };
+  const bez = loopCurve(g, f, root, onCoil(coilAt, 0), swingUp, swingSide);
   const pts: Pt[] = [];
   const r = clamp01(reach);
   for (let j = 0; j <= REACH_POINTS; j++) pts.push(bez((j / REACH_POINTS) * r));
@@ -142,4 +119,69 @@ export function tentaclePoints(i: number, n: number, g: Grab, reach: number, wra
     }
   }
   return pts;
+}
+
+/** The snatching tentacle's line: its points from the root to the tip, and where the tip is. */
+export interface Snatch {
+  pts: Pt[];
+  /** The tip: where the baton is once it has been taken (reach 1). */
+  tip: Pt;
+  /** True once the tip has the baton: from the end of the reach on. */
+  holds: boolean;
+}
+
+/**
+ * The extra tentacle that takes the thief's baton. It grows out of the predator's chest and
+ * loops out to the baton's side the way the others do, reaching the hand as they reach the body.
+ * There it closes on the baton, and through the wind it draws back along its own loop by pull of
+ * the way (0 leaves it at the hand, 1 takes it all the way home), carrying the baton with it.
+ */
+export function snatchPoints(g: Grab, hand: Pt, reach: number, wrap: number, pull: number): Snatch {
+  const f = frameOf(g);
+  // which side of the line between them the hand is on: the loop swings out that way, and up
+  const side = dot(sub(hand, g.to), f.across) >= 0 ? 1 : -1;
+  const swingUp = 0.45, swingSide = side * Math.sqrt(1 - swingUp * swingUp);
+  const root = rootAt(g, f, 0.62, swingSide);
+  const bez = loopCurve(g, f, root, hand, swingUp, swingSide);
+  const r = clamp01(reach), holds = r >= 1;
+  const end = holds ? 1 - clamp01(pull) * clamp01(wrap) : r;
+  const pts: Pt[] = [];
+  for (let j = 0; j <= REACH_POINTS; j++) pts.push(bez((j / REACH_POINTS) * end));
+  return { pts, tip: pts[pts.length - 1], holds };
+}
+
+/** The line from the predator to the food, flat along the surface they share, and its sideways. */
+interface Frame { up: Pt; d: Pt; across: Pt; gap: number }
+function frameOf(g: Grab): Frame {
+  const up = norm(g.fromUp);
+  let d = sub(g.to, g.from); d = sub(d, { x: up.x * dot(d, up), y: up.y * dot(d, up), z: up.z * dot(d, up) });
+  const gap = Math.hypot(d.x, d.y, d.z);
+  d = gap > 1e-6 ? norm(d) : sides(up)[0];
+  return { up, d, across: cross(up, d), gap };
+}
+/** A root on the predator at share k of its height, on the side it swings to, a little behind. */
+function rootAt(g: Grab, f: Frame, k: number, swingSide: number): Pt {
+  return add(add(add(g.from, f.up, g.fromH * (0.06 + 0.88 * k)), f.across, swingSide * 0.2), f.d, -0.12);
+}
+/**
+ * The loop from root to meet: two pulls out to its side of the line, the first behind the
+ * predator, the second past the target, so the strand bows wide and comes round into it from out
+ * there, kept above the floor and under the ceiling. s from 0 (root) to 1 (meet).
+ */
+function loopCurve(g: Grab, f: Frame, root: Pt, meet: Pt, swingUp: number, swingSide: number): (s: number) => Pt {
+  const size = Math.max(f.gap, g.fromH * 0.6) * 0.9;
+  const pull = (from: Pt, back: number, mul: number): Pt => {
+    const c = add(add(add(from, f.d, back * size), f.across, Math.max(-g.side, Math.min(g.side, swingSide * size * mul))), f.up, swingUp * size * mul);
+    const h = dot(sub(c, g.from), f.up), keep = Math.max(LOOP_FLOOR, Math.min(g.over, h)); // within the floor and the ceiling
+    return add(c, f.up, keep - h);
+  };
+  const c1 = pull(root, -0.35, 1.1), c2 = pull(meet, 0.25, 0.9);
+  return (s: number): Pt => {
+    const u = 1 - s, a = u * u * u, b = 3 * u * u * s, c = 3 * u * s * s, e = s * s * s;
+    return {
+      x: a * root.x + b * c1.x + c * c2.x + e * meet.x,
+      y: a * root.y + b * c1.y + c * c2.y + e * meet.y,
+      z: a * root.z + b * c1.z + c * c2.z + e * meet.z,
+    };
+  };
 }
