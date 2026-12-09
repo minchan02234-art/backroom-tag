@@ -176,6 +176,8 @@ $RECYCLE.BIN/
 
 # === Web: Vite, Vitest and Playwright output ===
 dist-single/
+# the simulator's build (npm run sim)
+.sim/
 .vitest/
 /playwright-report/
 

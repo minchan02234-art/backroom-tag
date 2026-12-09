@@ -3,49 +3,26 @@
 import * as THREE from 'three';
 import { CONFIG, tune } from './config';
 import { clock, install, manual, params } from './hook';
-import { STEP, approach, flowAfterTeleport, fmtClock, inTeleportBand, makeRng, rad, surfKey, teleportCooldown, type Rng } from './game/rules';
+import { STEP, fmtClock, rad, surfKey } from './game/rules';
 import * as W from './game/world';
-import type { Surf, TeleportPlan, Viewer, World } from './game/types';
+import * as M from './game/match';
+import type { World } from './game/types';
 
-type Role = 'predator' | 'food';
-type Diff = 'easy' | 'mid' | 'hard';
+type Role = M.Role;
+type Diff = M.Diff;
 type SceneName = 'figures' | 'title' | 'play' | 'pause' | 'results';
 type Figure = THREE.Group;
 type Parts = Record<string, THREE.Group>;
-/** What the CPU is thinking: where it is heading and what it means to do with the button. */
-interface AI {
-  timer: number; gx: number; gz: number; has: boolean; tp: boolean; down: boolean; climb: boolean;
-  /** The CPU food's memory: where it last saw the predator (mem false: never yet). */
-  mem: boolean; memX: number; memZ: number;
-  /** On the same wall as the food: run at it, along the wall and up or down it, to the height gy. */
-  same: boolean; gy: number;
-  /** The surface the button should reach, when the CPU has chosen one. */
-  want: string | null;
-  hint: V3; lastK: number; choice: number; stuck: number; override: number;
-}
-/** One body in the match. What draws it (mesh and the rest) stays out of what a check reads. */
-interface Runner {
-  role: Role; isCpu: boolean; scale: number; h: number; r: number;
-  feet: V3; prev: V3; n: V3; surf: Surf; heading: V3; face: V3;
-  speed: number; vy: number; cd: number; lock: number; flow: number; phase: number; ghostT: number;
-  /** want: the surface (surfKey) the button should reach, when there is a choice. */
-  input: { dir: V3; hint: V3; tp: boolean; want: string | null };
-  ai: AI;
+/** One body in the match (src/game/match.ts), with what draws it: kept out of what a check reads. */
+type Runner = M.Runner & {
   readonly mesh: Figure; readonly ghost: Figure;
   readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   readonly mat: THREE.MeshPhongMaterial; readonly ghostMat: THREE.MeshBasicMaterial; readonly vq: THREE.Quaternion;
-}
-/** The match as a check reads it (window.game.state). The order of the keys is the order a run logs. */
-interface State {
-  t: number; gap: number; on: Surf; phase: 'intro' | 'ready' | 'run' | 'caught' | 'done'; phaseT: number;
-  timeLeft: number; lives: number; role: Role; difficulty: Diff; catches: number; winner: '' | Role; gained: string; seed: number;
-  predator: Runner; food: Runner; player: Runner; cpu: Runner;
-}
-/** A CPU value for the chosen difficulty: cpu_<difficulty>_<what> in data/config.json. */
-const cpuTune = (what: 'react' | 'speed' | 'tp' | 'mistake'): number => tune[`cpu_${difficulty}_${what}`];
+};
+/** The match as a check reads it (window.game.state). */
+type State = M.State<Runner>;
 
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
-let rng: Rng = makeRng(1); // every gameplay random call reads this, never Math.random
 const events: unknown[] = []; // window.game.events: anything the game wants a run to see
 const V3 = THREE.Vector3;
 type V3 = THREE.Vector3;
@@ -62,9 +39,8 @@ scene3.background = new THREE.Color(0x000000);
 /** Black fog: nothing past tune.fog_distance shows (times tune.food_fog_scale for the food); it starts to darken at FOG_NEAR of that distance. */
 const FOG_NEAR = 0.4;
 /** How far a role sees, in m: the fog, the round map and what the CPU knows all use it. */
-function sightOf(role: Role): number { return tune.fog_distance * (role === 'food' ? tune.food_fog_scale : 1); }
-/** Horizontal distance between two runners, in m: the one sight is measured against. */
-function apart(a: Runner, b: Runner): number { return Math.hypot(a.feet.x - b.feet.x, a.feet.z - b.feet.z); }
+/** How far a role sees, in m: the fog, the round map and what the CPU knows all use it. */
+function sightOf(role: Role): number { return M.sightOf(tune, role); }
 const fog = new THREE.Fog(0x000000, tune.fog_distance * FOG_NEAR, tune.fog_distance);
 scene3.fog = fog;
 function fit(): void {
@@ -160,40 +136,13 @@ scene3.add(new THREE.AmbientLight(0xfff1c0, 1.15));
 scene3.add(new THREE.HemisphereLight(0xfff7d6, 0x7a6a2c, 0.9));
 const sun = new THREE.DirectionalLight(0xfff6dc, 0.9); sun.position.set(0.35, 1, 0.22); scene3.add(sun);
 
-// ---- The map: src/game/world.ts makes it, endless, and remakes what is past the fog; here it is drawn ----
+// ---- The map: src/game/match.ts makes it with the match, endless, and remakes what is past the fog; here it is drawn ----
 let world: World, worldGroup: THREE.Group | null = null;
-let shiftT = 0; // seconds until hidden terrain is made again
 /** The crossing a match starts round. */
-const HOME = W.nodeKey(0, 0);
-/** The two runners as the terrain sees them: it changes only out of the sight of both. The view sits cam_distance behind the body, so that is added. */
-function viewers(): Viewer[] {
-  return [state.predator, state.food].map(e => ({ x: e.feet.x, z: e.feet.z, sight: sightOf(e.role) + tune.cam_distance + tune.terrain_shift_margin }));
-}
-function buildWorld(): void {
-  world = W.makeWorld({ cellSize: tune.cell_size, corridorWidth: tune.corridor_width, ceilingHeight: tune.ceiling_height });
-  // nobody has seen anything yet: everything the two could see from their starting spots is made now
-  const sight = tune.fog_distance + tune.restart_distance + tune.cam_distance + tune.terrain_shift_margin;
-  W.extend(world, [{ x: nodeX(HOME), z: nodeZ(HOME), sight }], tune.terrain_reach, tune.merge_chance, rng, true);
-  shiftT = tune.terrain_shift_interval;
-}
-/** Each step of the chase: the map is made ahead of the runners, and now and then what neither can see is made again. */
-function updateTerrain(dt: number): void {
-  const v = viewers();
-  W.extend(world, v, tune.terrain_reach, tune.merge_chance, rng);
-  shiftT -= dt;
-  if (shiftT > 0) return;
-  shiftT += Math.max(STEP, tune.terrain_shift_interval);
-  const changed = W.shift(world, v, tune.terrain_shift_share, tune.merge_chance, rng);
-  if (changed) events.push({ t: state.t, type: 'terrain', changed });
-}
+const HOME = M.HOME;
 const solid = (x: number, z: number): boolean => W.solid(world, x, z);
 const nodeX = (k: number): number => W.nodeX(world, k);
 const nodeZ = (k: number): number => W.nodeZ(world, k);
-const adjOf = (k: number): number[] => W.adj(world, k);
-const endpoints = (x: number, z: number): [number, number][] => W.endpoints(world, x, z);
-const los = (x1: number, z1: number, x2: number, z2: number): boolean => W.los(world, x1, z1, x2, z2);
-const blocked = (x: number, z: number, r: number): boolean => W.blocked(world, x, z, r);
-const rayWall = (x: number, z: number, dx: number, dz: number, max: number): number => W.rayWall(world, x, z, dx, dz, max);
 /** A wall block w wide (x) and d deep (z), full height, its wallpaper 1.5 m a repeat. */
 function wallGeo(w: number, d: number): THREE.BoxGeometry {
   const g = new THREE.BoxGeometry(w, world.H, d);
@@ -315,129 +264,37 @@ function copyPose(dst: Figure, src: Figure): void {
 }
 const COLORS: Record<Role, number> = { predator: 0xd42a22, food: 0xf3f1ea };
 
-// ---- Runners ----------------------------------------------------------------------------
+// ---- Runners: the rules are in src/game/match.ts; here each is given what draws it ---------
 const UP = new V3(0, 1, 0);
-function makeRunner(role: Role, isCpu: boolean): Runner {
-  const s = role === 'predator' ? tune.predator_scale : 1;
-  const mat = new THREE.MeshPhongMaterial({ color: COLORS[role], flatShading: true, shininess: 6, specular: 0x222222 });
-  const ghostMat = new THREE.MeshBasicMaterial({ color: COLORS[role], transparent: true, opacity: 0, depthWrite: false });
-  const mesh = buildFigure(role, mat), ghost = buildFigure(role, ghostMat);
-  mesh.scale.setScalar(s); ghost.visible = false;
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
-  blob.rotation.x = -Math.PI / 2;
-  actors.add(mesh, ghost, blob);
-  const e = {
-    role, isCpu, scale: s, h: tune.body_height * s, r: tune.body_radius * s,
-    feet: new V3(), prev: new V3(), n: new V3(0, 1, 0), surf: 'floor', heading: new V3(0, 0, 1),
-    face: new V3(0, 0, 1), // face: the way the body runs on a wall (it can point up or down)
-    speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0,
-    input: { dir: new V3(), hint: new V3(), tp: false, want: null },
-    ai: { timer: 0, gx: 0, gz: 0, has: false, mem: false, memX: 0, memZ: 0, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
-  };
-  // what draws the runner stays out of the state a check reads
-  for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
-    Object.defineProperty(e, k, { value: v, enumerable: false });
-  return e as unknown as Runner;
-}
+/** The match's hooks: what the game does beside the rules, the drawing and the view. */
+const hooks: M.Hooks<Runner> = {
+  made(e) {
+    const s = e.scale;
+    const mat = new THREE.MeshPhongMaterial({ color: COLORS[e.role], flatShading: true, shininess: 6, specular: 0x222222 });
+    const ghostMat = new THREE.MeshBasicMaterial({ color: COLORS[e.role], transparent: true, opacity: 0, depthWrite: false });
+    const mesh = buildFigure(e.role, mat), ghost = buildFigure(e.role, ghostMat);
+    mesh.scale.setScalar(s); ghost.visible = false;
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2;
+    actors.add(mesh, ghost, blob);
+    // what draws the runner stays out of the state a check reads
+    for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
+      Object.defineProperty(e, k, { value: v, enumerable: false });
+  },
+  teleporting(e) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; },
+  teleported(e) { targetQuat(e, e.vq); if (e === state.player) cam.shake = tune.shake_time; },
+  turned(e, tox, toz, hx, hz) { // the held keys keep meaning the same way round the corner
+    if (!e.isCpu && latch) { latch.yaw += Math.atan2(tox, toz) - Math.atan2(hx, hz); latch.on = surfKey(e.surf, e.n.x, e.n.z); }
+    targetQuat(e, e.vq);
+  },
+  stepped(e) { targetQuat(e, _q); e.vq.slerp(_q, 0.35); if (e.ghostT <= 0) e.ghost.visible = false; },
+  placed(m) {
+    match_ = m; state = m.state; world = m.world;
+    for (const e of [state.predator, state.food]) { e.ghost.visible = false; targetQuat(e, e.vq); }
+    snapCamera();
+  },
+};
 const actors = new THREE.Group(); scene3.add(actors);
-function bodySegment(e: Runner, a: V3, b: V3): void { // the capsule's axis, feet to head along the surface normal
-  a.copy(e.feet).addScaledVector(e.n, e.r); b.copy(e.feet).addScaledVector(e.n, e.h - e.r);
-}
-function segDist(p1: V3, q1: V3, p2: V3, q2: V3): number { // closest distance between two segments
-  const d1 = _a.subVectors(q1, p1), d2 = _b.subVectors(q2, p2), r = _c.subVectors(p1, p2);
-  const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
-  let s: number, t: number;
-  if (a <= 1e-9 && e <= 1e-9) return r.length();
-  if (a <= 1e-9) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
-  else {
-    const c = d1.dot(r);
-    if (e <= 1e-9) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
-    else {
-      const b = d1.dot(d2), den = a * e - b * b;
-      s = den > 1e-9 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
-      t = (b * s + f) / e;
-      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
-      else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
-    }
-  }
-  return _d.copy(p1).addScaledVector(d1, s).sub(_e.copy(p2).addScaledVector(d2, t)).length();
-}
-const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3();
-const _p1 = new V3(), _q1 = new V3(), _p2 = new V3(), _q2 = new V3(), _n = new V3(), _f = new V3();
-function bodyGap(a: Runner, b: Runner): number { bodySegment(a, _p1, _q1); bodySegment(b, _p2, _q2); return segDist(_p1, _q1, _p2, _q2) - a.r - b.r; }
-function planGap(e: Runner, plan: TeleportPlan, other: Runner): number { // the gap to the other body if e stood where the plan lands
-  _n.set(plan.nx, plan.ny, plan.nz); _f.set(plan.x, plan.y, plan.z);
-  _p1.copy(_f).addScaledVector(_n, e.r); _q1.copy(_f).addScaledVector(_n, e.h - e.r);
-  bodySegment(other, _p2, _q2);
-  return segDist(_p1, _q1, _p2, _q2) - e.r - other.r;
-}
-function sameSurface(a: Runner, b: Runner): boolean { return surfKey(a.surf, a.n.x, a.n.z) === surfKey(b.surf, b.n.x, b.n.z); }
-function centerX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * e.h / 2 : e.feet.x; }
-function centerZ(e: Runner): number { return e.surf === 'wall' ? e.feet.z + e.n.z * e.h / 2 : e.feet.z; }
-
-function moveXZ(e: Runner, dx: number, dz: number): void {
-  const r = e.r + 0.05; let x = e.feet.x + dx, z = e.feet.z;
-  if (blocked(x, z, r)) x = e.feet.x;
-  z += dz; if (blocked(x, z, r)) z = e.feet.z;
-  e.feet.x = x; e.feet.z = z;
-}
-const AXES: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-// Where the one button can take you: to a surface next to the one you are on, and only when you
-// are close to it. Floor or ceiling: a wall. Wall: the ceiling above or the floor below. Never
-// straight across (floor to ceiling, wall to facing wall), never from one wall to the next (a
-// run does that by itself at a corner), and never from the middle between two facing surfaces
-// (tp_dead_zone).
-type Option = TeleportPlan & { t: number };
-function teleportOptions(e: Runner): Option[] {
-  const R = tune.tp_range, H = world.H, f = e.feet, zone = tune.tp_dead_zone, out: Option[] = [];
-  if (e.surf === 'wall') {
-    const ox = e.n.x, oz = e.n.z, x = f.x + ox * (e.r + 0.3), z = f.z + oz * (e.r + 0.3);
-    if (inTeleportBand(H - f.y, H, zone)) out.push({ surf: 'ceil', x, y: H, z, nx: 0, ny: -1, nz: 0, t: H - f.y });
-    if (inTeleportBand(f.y, H, zone)) out.push({ surf: 'floor', x, y: 0, z, nx: 0, ny: 1, nz: 0, t: f.y });
-    return out;
-  }
-  const wy = e.surf === 'ceil' ? H - e.r - 0.5 : Math.min(tune.wall_run_height, H - e.r - 0.1);
-  for (const [ax, az] of AXES) {
-    const t = rayWall(f.x, f.z, ax, az, R);
-    if (t < 0) continue;
-    const far = t * (1 + zone) / (1 - zone) + 1; // a facing wall farther off than this cannot put you in the middle
-    const back = rayWall(f.x, f.z, -ax, -az, far); // the wall facing that one
-    if (!inTeleportBand(t, t + (back < 0 ? far : back), zone)) continue;
-    out.push({ surf: 'wall', x: f.x + ax * (t - 0.02), y: wy, z: f.z + az * (t - 0.02), nx: -ax, ny: 0, nz: -az, t });
-  }
-  return out;
-}
-// The one the button picks: the surface asked for (want), else the one on the side you are
-// pushing toward (hint), else the nearest.
-function planTeleport(e: Runner, hint: V3, want: string | null = null): TeleportPlan | null {
-  let near: Option | null = null, side: Option | null = null;
-  for (const o of teleportOptions(e)) {
-    if (want && surfKey(o.surf, o.nx, o.nz) === want) return o;
-    if (!near || o.t < near.t) near = o;
-    const toward = o.surf === 'wall' ? -(hint.x * o.nx + hint.z * o.nz) : hint.y * -o.ny; // the hint points at the surface
-    if (toward > 0.5 && (!side || o.t < side.t)) side = o;
-  }
-  return side || near;
-}
-function doTeleport(e: Runner, plan: TeleportPlan): void {
-  if (tune.afterimage_time > 0) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; e.ghostT = tune.afterimage_time; }
-  e.feet.set(plan.x, plan.y, plan.z); e.n.set(plan.nx, plan.ny, plan.nz); e.surf = plan.surf; e.vy = 0;
-  if (plan.surf === 'wall') {
-    const tx = -plan.nz, tz = plan.nx;
-    let s = e.input.dir.x * tx + e.input.dir.z * tz; // run the way you are pushing; with no push, the way you were going
-    if (Math.abs(s) < 0.3) s = e.heading.x * tx + e.heading.z * tz;
-    const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg);
-    e.face.copy(e.heading);
-  }
-  e.prev.copy(e.feet);
-  if (e.isCpu) e.ai.timer = 0; // on a new surface: think again at once
-  e.cd = teleportCooldown(e.role, tune.predator_tp_cooldown, tune.food_tp_cooldown); // counted from touching the new surface
-  e.lock = tune.tp_lock_time;
-  e.flow = flowAfterTeleport(e.flow, tune.flow_gain, tune.flow_max);
-  targetQuat(e, e.vq);
-  if (e === state.player) cam.shake = tune.shake_time;
-  events.push({ t: state.t, type: 'teleport', who: e.role, to: plan.surf });
-}
 const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
 function targetQuat(e: Runner, out: THREE.Quaternion): void {
   const fwd = e.surf === 'wall' ? e.face : e.heading;
@@ -445,86 +302,6 @@ function targetQuat(e: Runner, out: THREE.Quaternion): void {
   if (_fw.lengthSq() < 1e-6) _fw.set(1, 0, 0); _fw.normalize();
   _r.crossVectors(e.n, _fw);
   _mx.makeBasis(_r, e.n, _fw); out.setFromRotationMatrix(_mx);
-}
-function updateRunner(e: Runner, dt: number): void {
-  const P = e.role === 'predator';
-  e.prev.copy(e.feet);
-  e.cd = Math.max(0, e.cd - dt); e.lock = Math.max(0, e.lock - dt);
-  e.flow = Math.max(1, e.flow - tune.flow_decay * dt);
-  if (e.input.tp && e.cd <= 0) { const plan = planTeleport(e, e.input.hint, e.input.want); if (plan) doTeleport(e, plan); }
-  e.input.tp = false; e.input.want = null;
-  const cpuMul = e.isCpu ? cpuTune('speed') : 1;
-  const base = (P ? tune.predator_speed : tune.food_speed) * e.flow * cpuMul;
-  const d = e.input.dir, len = Math.min(1, Math.hypot(d.x, d.z));
-  if (e.surf === 'wall') {
-    // free running on the wall: along it, and up or down it. Pushing into the wall is up.
-    const tx = -e.n.z, tz = e.n.x, ox = e.n.x, oz = e.n.z;
-    let s = d.x * tx + d.z * tz, u = -(d.x * ox + d.z * oz);
-    if (e.isCpu) { if (e.ai.same) { u = Math.max(-1, Math.min(1, (e.ai.gy - e.feet.y) * 4)); if (Math.abs(s) < 0.3) s = 0; } else if (e.ai.climb) { s = 0; u = 1; } else if (!e.ai.down && Math.abs(s) > 0.3) u = 0; else { s = 0; u = -1; } } // the CPU runs along, or steps down to the floor
-    const m = Math.hypot(s, u);
-    let target = 0;
-    if (m > 0.2) {
-      s /= m; u /= m;
-      const back = e.face.x * tx * s + e.face.y * u + e.face.z * tz * s < -0.2;
-      if (!(e.lock > 0 && back)) { // right after a kick you cannot swing round
-        if (back) e.speed = 0;
-        e.face.set(tx * s, u, tz * s); target = base * Math.min(1, m);
-        if (Math.abs(s) > 0.3) { const sg = s < 0 ? -1 : 1; e.heading.set(tx * sg, 0, tz * sg); }
-      }
-    }
-    e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
-    const mv = e.speed * dt, top = world.H - e.r - 0.05, bot = e.r + 0.05;
-    const ny = e.feet.y + e.face.y * mv;
-    // The top and the bottom of a wall stop you: only the button takes you to the ceiling or the
-    // floor. The one exception is wall to wall: a run carries on round a pillar's corner, and onto
-    // a wall that meets this one, by itself.
-    e.feet.y = Math.max(bot, Math.min(top, ny));
-    const hs = e.face.x * tx + e.face.z * tz, sg = hs < 0 ? -1 : 1, hx = tx * sg, hz = tz * sg, step = Math.abs(hs) * mv;
-    const nx = e.feet.x + hx * step, nz = e.feet.z + hz * step;
-    const turned = (tox: number, toz: number): void => { // the held keys keep meaning the same way round the corner
-      if (!e.isCpu && latch) { latch.yaw += Math.atan2(tox, toz) - Math.atan2(hx, hz); latch.on = surfKey(e.surf, e.n.x, e.n.z); }
-      e.prev.copy(e.feet); targetQuat(e, e.vq);
-    };
-    if (step > 0 && solid(nx + hx * e.r + ox * 0.25, nz + hz * e.r + oz * 0.25)) {
-      // a wall meets this one: carry on along it
-      let t = 0; while (t < 2 && !solid(e.feet.x + ox * 0.25 + hx * t, e.feet.z + oz * 0.25 + hz * t)) t += 0.02;
-      const off = e.r + 0.15;
-      e.feet.x += hx * (t - 0.03) + ox * off; e.feet.z += hz * (t - 0.03) + oz * off;
-      e.n.set(-hx, 0, -hz); e.heading.set(ox, 0, oz); e.face.set(ox * Math.abs(hs), e.face.y, oz * Math.abs(hs));
-      turned(ox, oz);
-    } else if (step > 0) {
-      if (solid(nx - ox * 0.2, nz - oz * 0.2)) { e.feet.x = nx; e.feet.z = nz; }
-      else { // the wall ends at a pillar's corner: round it, onto the next face
-        let t = 0; while (t < 2 && solid(e.feet.x - ox * 0.2 + hx * t, e.feet.z - oz * 0.2 + hz * t)) t += 0.02;
-        const off = e.r + 0.25, cx = e.feet.x + hx * (t + 0.03) - ox * off, cz = e.feet.z + hz * (t + 0.03) - oz * off;
-        if (!solid(cx, cz) && solid(cx - hx * 0.2, cz - hz * 0.2)) {
-          e.feet.x = cx; e.feet.z = cz;
-          e.n.set(hx, 0, hz); e.heading.set(-ox, 0, -oz); e.face.set(-ox * Math.abs(hs), e.face.y, -oz * Math.abs(hs));
-          turned(-ox, -oz);
-        }
-      }
-    }
-  } else {
-    let target = 0;
-    if (len > 0.1) {
-      const ang = Math.atan2(e.heading.x * d.z - e.heading.z * d.x, e.heading.x * d.x + e.heading.z * d.z); // heading -> wish
-      const rate = rad(P ? tune.predator_turn_rate : tune.food_turn_rate) * (e.lock > 0 ? tune.tp_lock_turn : 1);
-      const turn = Math.max(-rate * dt, Math.min(rate * dt, ang));
-      const c = Math.cos(turn), s = Math.sin(turn), hx = e.heading.x, hz = e.heading.z;
-      e.heading.set(hx * c - hz * s, 0, hz * c + hx * s).normalize(); // turns by +turn in the atan2 sense above
-      const mis = Math.min(1, Math.abs(ang) / (Math.PI / 2));
-      target = base * len * (1 - (P ? tune.predator_corner_slow : tune.food_corner_slow) * mis);
-    }
-    e.speed = approach(e.speed, target, tune.accel, tune.decel, dt);
-    moveXZ(e, e.heading.x * e.speed * dt, e.heading.z * e.speed * dt);
-    if (e.surf === 'air') {
-      e.vy -= tune.gravity * dt; e.feet.y += e.vy * dt;
-      if (e.feet.y <= 0) { e.feet.y = 0; e.surf = 'floor'; e.vy = 0; }
-    }
-  }
-  e.phase += e.speed * dt * 1.9 / e.scale;
-  targetQuat(e, _q); e.vq.slerp(_q, 0.35);
-  if (e.ghostT > 0) { e.ghostT -= dt; if (e.ghostT <= 0) e.ghost.visible = false; }
 }
 const _q = new THREE.Quaternion();
 
@@ -551,159 +328,11 @@ function readHuman(e: Runner): void {
   e.input.hint.set(-Math.cos(cam.yaw) * side, 0, Math.sin(cam.yaw) * side);
 }
 
-// ---- The CPU: finds its way through the crossings, and uses the button -------------------
-/** Crossings the CPU's search looks past the two runners, so a way round a closed corridor is found. */
-const PATH_PAD = 6;
-const HINTS = [new V3(0, 0, 0), new V3(1, 0, 0), new V3(-1, 0, 0), new V3(0, 0, 1), new V3(0, 0, -1)];
-function cpuThink(e: Runner, other: Runner, dt: number): void {
-  const ai = e.ai, w = world;
-  ai.timer -= dt; ai.override = Math.max(0, ai.override - dt);
-  // stuck against a corner: head for the middle of the nearest crossing for a moment
-  // (standing at its goal, under a food on another surface, is not stuck)
-  if (ai.has && e.speed < 0.8 && Math.hypot(ai.gx - e.feet.x, ai.gz - e.feet.z) > 1 && !ai.climb && !ai.down) { ai.stuck += dt; } else ai.stuck = 0;
-  if (ai.stuck > 0.7) {
-    ai.stuck = 0; ai.override = 0.5;
-    let best: [number, number] | null = null; for (const ep of endpoints(e.feet.x, e.feet.z)) if (!best || ep[1] < best[1]) best = ep;
-    ai.gx = nodeX(best![0]); ai.gz = nodeZ(best![0]);
-    if (e.surf === 'wall' && e.cd <= 0) ai.tp = true, ai.hint.set(0, 0, 0);
-  }
-  if (ai.timer <= 0 && ai.override <= 0) {
-    ai.timer = cpuTune('react') * (0.8 + 0.4 * rng());
-    const skill = cpuTune('tp'), mistake = rng() < cpuTune('mistake');
-    const mx = e.feet.x, mz = e.feet.z, ox = centerX(other), oz = centerZ(other);
-    // what the CPU knows is what its round map shows: the predator always sees the food; the
-    // food sees the predator only within its sight, and otherwise runs from where it last saw it
-    const seen = e.role === 'predator' || apart(e, other) <= sightOf(e.role);
-    if (seen && e.role === 'food') { ai.mem = true; ai.memX = other.feet.x; ai.memZ = other.feet.z; }
-    const lost = e.role === 'food' && !ai.mem; // never seen yet: it roams
-    // the way is found again on the map as it is now, at every thought: terrain that changed out of
-    // sight is simply the new map. Past cpu_path_reach, or where the search does not reach, it heads straight there.
-    const tx = seen ? other.feet.x : ai.memX, tz = seen ? other.feet.z : ai.memZ;
-    const span = Math.min(tune.cpu_path_reach, Math.max(Math.abs(tx - mx), Math.abs(tz - mz)));
-    const found = W.distField(w, tx, tz, Math.ceil(span / w.cell) + PATH_PAD);
-    const field = (k: number): number => found.get(k) ?? Math.abs(nodeX(k) - tx) + Math.abs(nodeZ(k) - tz) + w.cell;
-    const eps = endpoints(mx, mz);
-    const gap = seen ? bodyGap(e, other) : Infinity;
-    ai.has = true;
-    if (e.role === 'predator') {
-      if (los(mx, mz, ox, oz)) { // seen: run at where the food will be
-        const lead = Math.min(0.35, gap / 12);
-        ai.gx = ox + other.heading.x * other.speed * lead; ai.gz = oz + other.heading.z * other.speed * lead;
-      } else if (eps.length === 1) {
-        const k = eps[0][0]; let best = -1, bv = Infinity;
-        for (const o of adjOf(k)) { const v = mistake ? rng() : field(o); if (v < bv) { bv = v; best = o; } }
-        ai.gx = nodeX(best); ai.gz = nodeZ(best);
-      } else {
-        const pick = eps[0][1] + field(eps[0][0]) <= eps[1][1] + field(eps[1][0]) ? eps[0][0] : eps[1][0];
-        ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
-      }
-    } else {
-      if (eps.length === 1) {
-        const k = eps[0][0];
-        const stillGood = ai.lastK === k && ai.choice >= 0 && (lost || field(ai.choice) > w.cell * 0.75);
-        if (!stillGood) {
-          let best = -1, bv = -Infinity;
-          for (const o of adjOf(k)) {
-            let ahead = 0; for (const o2 of adjOf(o)) if (o2 !== k) ahead = Math.max(ahead, field(o2));
-            const v = mistake || lost ? rng() : field(o) + 0.6 * ahead + rng() * 0.5;
-            if (v > bv) { bv = v; best = o; }
-          }
-          ai.lastK = k; ai.choice = best;
-        }
-        ai.gx = nodeX(ai.choice); ai.gz = nodeZ(ai.choice);
-      } else {
-        ai.lastK = -1;
-        const pick = lost ? (ai.choice === eps[1][0] ? eps[1][0] : eps[0][0]) : field(eps[0][0]) - eps[0][1] >= field(eps[1][0]) - eps[1][1] ? eps[0][0] : eps[1][0];
-        ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
-      }
-    }
-    // the button: a catch needs the same surface, so the predator follows the food onto its
-    // surface and the food leaves the predator's
-    const myKey = surfKey(e.surf, e.n.x, e.n.z), otKey = surfKey(other.surf, other.n.x, other.n.z);
-    ai.down = false; ai.climb = false;
-    let follow: V3 | null = null;
-    if (e.role === 'predator' && myKey !== otKey && gap < tune.tp_range + 2) {
-      let wall: V3 | null = null;
-      if (teleportOptions(e).some(o => surfKey(o.surf, o.nx, o.nz) === otKey)) { follow = HINTS[0]; ai.want = otKey; } // the food's surface is in reach
-      for (const h of HINTS) {
-        const plan = planTeleport(e, h); if (!plan) continue;
-        if (!follow && surfKey(plan.surf, plan.nx, plan.nz) === otKey) follow = h;
-        if (!wall && plan.surf === 'wall') wall = h;
-      }
-      if (otKey === 'C' && e.surf === 'wall') ai.climb = true;          // run up the wall onto the ceiling
-      if (!follow && e.surf !== 'wall' && (otKey === 'C') !== (e.surf === 'ceil')) { // floor to ceiling or back: by way of a wall
-        follow = wall;
-        if (!follow) { // not close enough to a wall to kick: walk up to the nearest one
-          let bt = Infinity, bi = -1;
-          AXES.forEach(([ax, az], i) => { const t = rayWall(mx, mz, ax, az, 16); if (t >= 0 && t < bt) { bt = t; bi = i; } });
-          if (bi >= 0) { ai.gx = mx + AXES[bi][0] * (bt - e.r - 0.2); ai.gz = mz + AXES[bi][1] * (bt - e.r - 0.2); }
-        }
-      }
-      if (!follow && e.surf !== 'wall' && other.surf === 'wall') { // the food is on a wall: walk in under it, close enough to kick
-        ai.gx = other.feet.x + other.n.x * (e.r + 0.2); ai.gz = other.feet.z + other.n.z * (e.r + 0.2);
-      }
-      if (!follow && !ai.climb && e.surf === 'wall') ai.down = true;    // no way across from here: step down
-    }
-    if (e.cd <= 0) {
-      const gx = ai.gx - mx, gz = ai.gz - mz, gl = Math.hypot(gx, gz) || 1;
-      const stalled = e.surf === 'wall' && !ai.down && !ai.climb && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
-      let chosen: V3 | null = null;
-      if (follow && rng() < Math.max(skill, 0.6)) chosen = follow; // every level follows; the slow ones just react later
-      if (!chosen) ai.want = null;
-      if (!chosen && e.surf === 'wall' && (ai.down || stalled) && teleportOptions(e).some(o => o.surf === 'floor')) { chosen = HINTS[0]; ai.want = 'F'; } // low enough on the wall: step off onto the floor
-      if (!chosen && e.role === 'food' && gap < tune.cpu_dodge_distance && rng() < skill) {
-        let bestV = gap + 0.5 + (myKey !== otKey ? 100 : 0);
-        for (const h of HINTS) {
-          const plan = planTeleport(e, h); if (!plan) continue;
-          const v = planGap(e, plan, other) + (surfKey(plan.surf, plan.nx, plan.nz) !== otKey ? 100 : 0);
-          if (v > bestV) { bestV = v; chosen = h; }
-        }
-      }
-      const close = e.role === 'predator' ? gap < tune.tp_range + 1 : gap < tune.cpu_dodge_distance;
-      if (!chosen && (stalled || (!close && (e.role === 'predator' || gap > 8) && rng() < skill * 0.35))) { // keep the flow going between surfaces
-        const plan = planTeleport(e, HINTS[0]);
-        if (plan && (plan.surf !== 'wall' || Math.abs((gx * plan.nx + gz * plan.nz) / gl) < 0.45)) chosen = HINTS[0];
-      }
-      if (chosen) { ai.tp = true; ai.hint.copy(chosen); }
-    }
-  }
-  // on the food's own wall: straight at it, every step
-  ai.same = e.role === 'predator' && e.surf === 'wall' && sameSurface(e, other); ai.gy = other.feet.y;
-  if (ai.same) { ai.gx = other.feet.x; ai.gz = other.feet.z; }
-  const dx = ai.gx - e.feet.x, dz = ai.gz - e.feet.z, dl = Math.hypot(dx, dz);
-  if (ai.has && dl > 0.25) e.input.dir.set(dx / dl, 0, dz / dl); else e.input.dir.set(0, 0, 0);
-  e.input.tp = ai.tp; e.input.hint.copy(ai.hint); e.input.want = ai.tp ? ai.want : null; ai.tp = false; ai.want = null;
-}
-
 // ---- The match ----------------------------------------------------------------------------
 const isDiff = (v: string | null): v is Diff => v === 'easy' || v === 'mid' || v === 'hard';
 const askedDiff = params.get('diff');
 let scene: SceneName = 'title', state: State, difficulty: Diff = isDiff(askedDiff) ? askedDiff : 'mid';
 const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0, dist: 0, prevDist: 0 };
-function placePair(foodNode: number): void { // the food at a crossing, the predator restart_distance away along the corridors
-  const w = world, f = state.food, p = state.predator;
-  let k = foodNode, prev = -1, left = tune.restart_distance, x = nodeX(k), z = nodeZ(k), dirx = 0, dirz = 1, first = true, fx = 0, fz = 1;
-  while (left > 0.01) {
-    const opts = adjOf(k).filter(o => o !== prev);
-    let next = opts.find(o => Math.abs((nodeX(o) - nodeX(k)) / w.cell - dirx) < 0.1 && Math.abs((nodeZ(o) - nodeZ(k)) / w.cell - dirz) < 0.1);
-    if (first || next === undefined) next = opts[Math.floor(rng() * opts.length)];
-    dirx = (nodeX(next) - nodeX(k)) / w.cell; dirz = (nodeZ(next) - nodeZ(k)) / w.cell;
-    if (first) { fx = dirx; fz = dirz; first = false; }
-    const go = Math.min(left, w.cell); x = nodeX(k) + dirx * go; z = nodeZ(k) + dirz * go; left -= go;
-    prev = k; k = next;
-  }
-  // the food faces an open way that leads away from the predator, never a wall
-  const away = adjOf(foodNode).map(o => [(nodeX(o) - nodeX(foodNode)) / w.cell, (nodeZ(o) - nodeZ(foodNode)) / w.cell])
-    .sort((a, b) => (a[0] * fx + a[1] * fz) - (b[0] * fx + b[1] * fz))[0];
-  const spots: [Runner, number, number, number, number][] = [[f, nodeX(foodNode), nodeZ(foodNode), away[0], away[1]], [p, x, z, -dirx, -dirz]];
-  for (const [e, ex, ez, hx, hz] of spots) {
-    e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
-    e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.input.want = null; e.ghost.visible = false; e.ghostT = 0;
-    e.ai.timer = 0; e.ai.has = false; e.ai.mem = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null;
-    targetQuat(e, e.vq);
-  }
-  snapCamera();
-}
 // Where the view looks: at the body, or out in the corridor beside a body on a wall.
 function lookX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * tune.cam_wall_out : e.feet.x; }
 function lookZ(e: Runner): number { return e.surf === 'wall' ? e.feet.z + e.n.z * tune.cam_wall_out : e.feet.z; }
@@ -714,32 +343,19 @@ function snapCamera(): void {
   cam.dist = cam.prevDist = camRoom(cam.focus.x, cam.focus.z, cam.yaw);
 }
 function reset(): void {
-  rng = makeRng(Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1);
-  buildWorld();
-  actors.clear();
   const forced = params.get('role');
-  const role: Role = forced === 'predator' || forced === 'food' ? forced : (rng() < 0.5 ? 'predator' : 'food');
-  const seed = rng.seed();
-  const predator = makeRunner('predator', role !== 'predator'), food = makeRunner('food', role !== 'food');
-  state = {
-    t: 0, gap: 0, on: 'floor', phase: 'intro', phaseT: tune.role_intro, timeLeft: tune.match_time, lives: tune.lives,
-    role, difficulty, catches: 0, winner: '', gained: '', seed,
-    predator, food, player: role === 'predator' ? predator : food, cpu: role === 'predator' ? food : predator,
-  };
-  placePair(HOME);
+  actors.clear();
+  M.newMatch<Runner>({ // its placed hook sets match_, state and world
+    tune, seed: Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1,
+    role: forced === 'predator' || forced === 'food' ? forced : null, difficulty, events, hooks,
+  });
   if (scene === 'figures' || params.get('scene') === 'figures') { // side by side, facing the viewer
     const x = nodeX(HOME), z = nodeZ(HOME);
     state.predator.feet.set(x - 0.75, 0, z + 0.4); state.food.feet.set(x + 0.75, 0, z + 0.4);
     for (const e of [state.predator, state.food]) { e.heading.set(0.25, 0, 1).normalize(); e.prev.copy(e.feet); targetQuat(e, e.vq); e.phase = 0.9; }
   }
 }
-function finish(winner: Role): void {
-  state.winner = winner; state.phase = 'done';
-  const won = winner === state.role;
-  state.gained = won ? '승리' : '패배';
-  events.push({ t: state.t, type: 'end', winner });
-  scene = 'results'; resultsLock = 0.6;
-}
+let match_: M.Match<Runner>;
 let resultsLock = 0;
 function startMatch(): void { reset(); scene = 'play'; }
 function updateCamera(dt: number): void {
@@ -812,33 +428,10 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
   play: {
     update(dt: number) {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
-      state.t += dt;
-      const p = state.predator, f = state.food;
-      if (state.phase === 'intro' || state.phase === 'ready') { // the clock waits
-        state.phaseT -= dt; if (state.phaseT <= 0) state.phase = 'run';
-        updateCamera(dt); return;
-      }
-      if (state.phase === 'caught') {
-        state.phaseT -= dt;
-        if (state.phaseT <= 0) {
-          if (state.lives <= 0) { finish('predator'); return; }
-          let best: [number, number] | null = null; for (const ep of endpoints(f.feet.x, f.feet.z)) if (!best || ep[1] < best[1]) best = ep;
-          placePair(best![0]); state.phase = 'ready'; state.phaseT = tune.ready_pause;
-        }
-        return;
-      }
-      readHuman(state.player); cpuThink(state.cpu, state.player, dt);
-      updateRunner(p, dt); updateRunner(f, dt);
-      updateTerrain(dt);
-      updateCamera(dt);
-      state.gap = Math.round(bodyGap(p, f) * 10) / 10; state.on = state.player.surf;
-      if (state.gap <= 0 && sameSurface(p, f)) { // bodies touch, on the same surface
-        state.lives--; state.catches++; state.phase = 'caught'; state.phaseT = tune.catch_pause;
-        events.push({ t: state.t, type: 'catch', lives: state.lives });
-        return;
-      }
-      state.timeLeft -= dt;
-      if (state.timeLeft <= 0) { state.timeLeft = 0; finish('food'); }
+      const was = state.phase;
+      M.stepMatch(match_, dt, () => { readHuman(state.player); M.cpuThink(match_, state.cpu, state.player, dt); });
+      if (was !== 'caught') updateCamera(dt);
+      if (state.phase === 'done') { scene = 'results'; resultsLock = 0.6; }
     },
     draw() {
       const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA;
@@ -989,7 +582,7 @@ function drawMap(): void {
   g.fillStyle = fogG; g.beginPath(); g.arc(R, R, r + 1, 0, Math.PI * 2); g.fill();
   // the other runner: the food always shows on the predator's map (at the rim when far);
   // the predator shows on the food's map only within the food's sight
-  const d = apart(me, them);
+  const d = M.apart(me, them);
   if (me.role === 'predator' || d <= see) {
     let [tx, ty] = toMap(lerp(them, 'x'), lerp(them, 'z'));
     const k = Math.hypot(tx - R, ty - R), lim = R - px * 0.04;

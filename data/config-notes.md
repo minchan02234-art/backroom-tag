@@ -81,3 +81,14 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cpu_easy_mistake`: 갈림길에서 엉뚱한 길을 고르는 확률
 - `cpu_dodge_distance`: m, CPU 푸드가 순간이동으로 피하기 시작하는 거리
 - `cpu_path_reach`: m, CPU가 복도를 따라 길을 찾는 최대 거리. 상대가 이보다 멀면 그 방향으로 곧장 간다
+
+---- 승률 시뮬레이션 (data/sim_settings.json, `npm run sim`) ----
+게임의 값이 아니라 시뮬레이션을 어떻게 돌릴지다. 게임은 이 파일을 읽지 않는다.
+- `runs`: 한 배치에 돌리는 판 수 (--runs로 바꿈)
+- `first_seed`: 첫 판의 시드. 배치는 이 시드부터 하나씩 늘려 가며 돌아서, 같은 명령은 같은 결과를 낸다 (--seed)
+- `difficulty`: 두 CPU의 수준, easy / mid / hard (--diff, --predator-diff, --food-diff)
+- `sweeps`: `--vary <이름>`을 값 없이 줬을 때 차례로 넣어 보는 값들. `--vary all`은 전부
+  - `speed_gap`: m/s, 프레데터가 푸드보다 빠른 정도. predator_speed = food_speed + 이 값 (지금 0.6)
+  - `restart_distance`: m, data/config.json의 같은 이름 값
+  - `tp_cooldown`: s, 푸드의 순간이동(벽 박차기) 대기. 프레데터 대기는 지금 비율(2배)을 유지한다
+  - `fog_distance`: m, data/config.json의 같은 이름 값. 푸드는 여기에 food_fog_scale을 곱한 만큼 본다

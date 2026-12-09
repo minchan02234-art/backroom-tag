@@ -13,7 +13,8 @@
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run",
     "test:e2e": "npm run build:single && playwright test",
-    "smoke": "npm run build:single && playwright test --grep @boot"
+    "smoke": "npm run build:single && playwright test --grep @boot",
+    "sim": "vite build --ssr src/sim/cli.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/cli.js"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

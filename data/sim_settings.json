@@ -1,0 +1,11 @@
+{
+  "runs": 200,
+  "first_seed": 1,
+  "difficulty": "mid",
+  "sweeps": {
+    "speed_gap": [0, 0.3, 0.6, 0.9, 1.2],
+    "restart_distance": [6, 9, 12, 15, 18],
+    "tp_cooldown": [0.1, 0.2, 0.3, 0.4, 0.6],
+    "fog_distance": [12, 18, 24, 30, 36]
+  }
+}
