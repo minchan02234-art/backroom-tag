@@ -868,6 +868,8 @@ $('againBtn').addEventListener('click', () => { if (scene === 'results') startMa
 $('resumeBtn').addEventListener('click', e => { if (scene === 'pause') scene = 'play'; (e.currentTarget as HTMLElement).blur(); });
 $('quitBtn').addEventListener('click', e => { if (scene === 'pause') { reset(); scene = 'title'; } (e.currentTarget as HTMLElement).blur(); });
 $('toTitleBtn').addEventListener('click', () => { if (scene === 'results') { reset(); scene = 'title'; } });
+// "조작 더 보기" folds and unfolds on its own; it gives the keys back so Enter starts the match, not the fold
+$('moreKeys').addEventListener('toggle', () => ($('moreKeys').querySelector('summary') as HTMLElement).blur());
 addEventListener('tune', () => { if (scene === 'title') reset(); }); // the tweak panel moved a value: the map is read again
 
 // ---- The round map, bottom right: the ways within your sight, and the other runner ----------

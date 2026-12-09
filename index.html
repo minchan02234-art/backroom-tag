@@ -96,11 +96,22 @@
     padding: calc(var(--u) * 1) calc(var(--u) * 2); background: var(--lob-glass-thin); color: var(--lob-white);
     font-size: calc(var(--u) * 2); font-weight: 700; line-height: 1.4; text-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.5) var(--lob-shadow-deep); }
   #title .hint span + span { padding-left: calc(var(--u) * 2); border-left: calc(var(--u) * 0.2) solid var(--lob-line); }
-  #title .keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(var(--u) * 0.7) calc(var(--u) * 2);
+  #title .keys { display: grid; grid-template-columns: calc(var(--u) * 18) minmax(0, 1fr); gap: calc(var(--u) * 0.7) calc(var(--u) * 2);
     margin-top: 0; padding: calc(var(--u) * 1.6) calc(var(--u) * 2); background: var(--lob-glass-thin); color: var(--lob-text);
     font-size: calc(var(--u) * 1.9); line-height: 1.4; text-align: left; text-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.5) var(--lob-shadow-deep); }
   #title .keys > span:nth-child(odd) { color: var(--lob-rule); font-weight: 700; text-align: right; }
   #title .keys > span > span { display: block; }
+  /* the rest of the controls, folded under the two lines that matter */
+  #title details { background: var(--lob-glass-thin); text-align: left; }
+  #title details .keys { padding-top: 0; background: none; }
+  #title summary { display: flex; align-items: center; justify-content: center; gap: 0.5em; padding: calc(var(--u) * 0.9) calc(var(--u) * 2);
+    border-top: calc(var(--u) * 0.2) solid var(--lob-line); color: var(--lob-white); font-size: calc(var(--u) * 1.9); font-weight: 700;
+    line-height: 1.4; cursor: pointer; list-style: none; text-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.5) var(--lob-shadow-deep); }
+  #title summary::-webkit-details-marker { display: none; }
+  #title summary::before { content: ''; width: 0.6em; height: 0.7em; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  #title details[open] summary::before { transform: rotate(90deg); }
+  #title summary:hover { color: var(--lob-rule); }
+  #title summary:focus-visible { outline: calc(var(--u) * 0.4) solid var(--lob-white); outline-offset: calc(var(--u) * -0.4); }
   /* ?poster: the picture alone, no title or buttons */
   body.poster-only #title, body.poster-only #hud, body.poster-only #labels { display: none !important; }
   body.poster-only #poster { display: flex; }
@@ -142,7 +153,7 @@
 <div id="poster" class="layer"><div class="fill"></div><img id="posterImg" alt=""></div>
 <div id="title" class="layer screen">
   <h1>경찰?과 도둑</h1>
-  <p class="pitch">바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>
+  <p class="pitch">바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 경기</p>
   <div class="menu" id="diffRow">
     <span class="cap">CPU 난이도</span>
     <div class="row" id="diffs">
@@ -162,12 +173,18 @@
   <p class="hint"><span>↑ ↓ 로 줄 고르기</span><span>← → 로 고르기</span><span>Enter 로 시작</span><span>상대는 CPU</span></p>
   <div class="keys">
     <span>W A S D / 방향키</span><span>이동</span>
-    <span>스페이스</span><span><span>벽 가까이에서 누르면 그 벽으로 순간이동</span><span>복도 한가운데서는 안 됨</span></span>
-    <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동</span>
-    <span>벽 위에서</span><span><span>앞뒤로 달리고, 벽 쪽 키로 오르고 반대쪽 키로 내려감</span><span>위쪽에서 스페이스는 천장, 아래쪽에서 스페이스는 바닥</span></span>
-    <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
-    <span>Esc / P</span><span><span>일시 정지</span><span>로비로 돌아가기</span></span>
+    <span>스페이스</span><span>가까운 벽으로 순간이동</span>
   </div>
+  <details id="moreKeys">
+    <summary>조작 더 보기</summary>
+    <div class="keys">
+      <span>스페이스</span><span>복도 한가운데서는 안 됨</span>
+      <span>좌우 키 + 스페이스</span><span>그쪽 벽으로 순간이동</span>
+      <span>벽 위에서</span><span><span>앞뒤로 달리고, 벽 쪽 키로 오르고 반대쪽 키로 내려감</span><span>위쪽에서 스페이스는 천장, 아래쪽에서 스페이스는 바닥</span></span>
+      <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
+      <span>Esc / P</span><span><span>일시 정지</span><span>로비로 돌아가기</span></span>
+    </div>
+  </details>
 </div>
 
 <div id="intro" class="layer screen">
