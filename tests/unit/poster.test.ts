@@ -1,6 +1,6 @@
 // Vitest: where the lobby poster sits in windows of every shape (src/ui/poster.ts).
 import { describe, expect, it } from 'vitest';
-import { POSTER_KEEP, POSTER_SIZE, posterFit } from '../../src/ui/poster';
+import { MENU_UNITS, POSTER_KEEP, POSTER_LANE, POSTER_SIZE, posterFit, posterLane } from '../../src/ui/poster';
 
 /** Windows from a phone held upright to a super-wide monitor, in CSS pixels. */
 const WINDOWS: [string, number, number][] = [
@@ -57,5 +57,24 @@ describe('the lobby poster', () => {
       const b = posterFit(vw, vh), cover = Math.max(vw / POSTER_SIZE.w, vh / POSTER_SIZE.h);
       expect(b.w).toBeLessThanOrEqual(POSTER_SIZE.w * cover + EPS);
     }
+  });
+});
+
+describe('the lobby menu in the poster\'s corridor', () => {
+  for (const [name, vw, vh] of WINDOWS) {
+    it(`stands between the two runners, no wider than the corridor nor taller than a ${name} window (${vw} x ${vh})`, () => {
+      // Act
+      const b = posterFit(vw, vh), lane = posterLane(vw, vh);
+      // Assert: the menu's two edges lie inside the corridor, and a hundred units fit the window's height
+      const left = lane.centre - lane.unit * MENU_UNITS / 2, right = lane.centre + lane.unit * MENU_UNITS / 2;
+      expect(left).toBeGreaterThanOrEqual(b.x + POSTER_LANE.x * b.w - EPS);
+      expect(right).toBeLessThanOrEqual(b.x + (POSTER_LANE.x + POSTER_LANE.w) * b.w + EPS);
+      expect(lane.unit * 100).toBeLessThanOrEqual(vh + EPS);
+    });
+  }
+
+  it('keeps the corridor inside the part of the picture that always shows', () => {
+    expect(POSTER_LANE.x).toBeGreaterThan(POSTER_KEEP.x);
+    expect(POSTER_LANE.x + POSTER_LANE.w).toBeLessThan(POSTER_KEEP.x + POSTER_KEEP.w);
   });
 });

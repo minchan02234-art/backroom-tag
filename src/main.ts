@@ -9,7 +9,7 @@ import * as M from './game/match';
 import * as T from './game/tentacle';
 import { countNumber, matchRecord } from './game/record';
 import { Whistle, startsPlay } from './audio/whistle';
-import { posterFit } from './ui/poster';
+import { posterFit, posterLane } from './ui/poster';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
 import { Dust } from './render/dust';
@@ -991,6 +991,8 @@ const POSTER_URL = new URL('../assets/lobby/poster.webp', import.meta.url).href;
 function layoutPoster(): void {
   const b = posterFit(innerWidth, innerHeight), img = $('posterImg') as HTMLImageElement;
   img.style.left = b.x + 'px'; img.style.top = b.y + 'px'; img.style.width = b.w + 'px'; img.style.height = b.h + 'px';
+  const lane = posterLane(innerWidth, innerHeight, b), menu = $('title').style; // the menu stands in the poster's empty corridor
+  menu.setProperty('--lane-x', lane.centre + 'px'); menu.setProperty('--u', lane.unit + 'px');
 }
 ($('posterImg') as HTMLImageElement).src = POSTER_URL;
 ($('poster').querySelector('.fill') as HTMLElement).style.backgroundImage = `url("${POSTER_URL}")`;

@@ -30,3 +30,22 @@ export function posterFit(vw: number, vh: number, img = POSTER_SIZE, keep = POST
   };
   return { x: place(vw, w, keep.x, keep.w), y: place(vh, h, keep.y, keep.h), w, h };
 }
+
+/**
+ * The empty corridor between the two runners, as shares of the poster's width: right of the police?'s
+ * elbow, left of the thief's leading arm. The lobby's menu stands in it.
+ */
+export const POSTER_LANE = { x: 0.25, w: 0.40 };
+
+/** The lobby menu's width as a count of its own units (index.html, #title --menu-w). */
+export const MENU_UNITS = 76;
+
+/**
+ * Where the lobby's menu stands in a vw x vh window: the centre of the poster's corridor, and the
+ * menu's unit in pixels, a hundredth of the window's height or less so the menu is never wider than
+ * the corridor nor taller than the window.
+ */
+export function posterLane(vw: number, vh: number, box: Box = posterFit(vw, vh), lane = POSTER_LANE): { centre: number; unit: number } {
+  const w = lane.w * box.w;
+  return { centre: box.x + lane.x * box.w + w / 2, unit: Math.min(vh / 100, w / MENU_UNITS) };
+}
