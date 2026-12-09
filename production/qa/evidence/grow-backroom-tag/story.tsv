@@ -1,5 +1,5 @@
 browser	/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-time	2026-12-09 11:34:04
+time	2026-12-09 11:52:38
 render	cheap
 webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)
 ua	HeadlessChrome/158.0.0.0
@@ -8,140 +8,140 @@ state	0	title	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft
 scene	1	play
 state	1	play	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"predator","difficulty":"mid","catches":0,"winner":"","gained":"","seed":653649865,"predator":{"role":"predator
 playinput	124	ArrowUp
-frame	3481	4bdeeb06
-frame	3482	e59ca808
-frame	3483	8d66ec21
-frame	3484	5fd36b33
-frame	3485	74b37632
-frame	3486	177682ce
-frame	3487	1eb55cf7
-frame	3488	e59ca808
-frame	3489	2a11a7f2
-frame	3490	49e9231f
-frame	3491	15c654d0
-frame	3492	6fb320aa
-frame	3493	45ba7a5e
-frame	3494	f983ef21
-frame	3495	7feaae70
-frame	3496	476c4db3
-frame	3497	c04219e6
-frame	3498	fca2b3e1
-frame	3499	7f93da2f
-frame	3500	4eecbc5e
-frame	3501	c678b7e0
-frame	3502	2483e700
-frame	3503	54e43b40
-frame	3504	f1b3fd92
-frame	3505	b8b56551
-frame	3506	8e87f8d7
-frame	3507	120e813c
-frame	3508	fe3bccfd
-frame	3509	6459b993
-frame	3510	bf970906
-frame	3511	a0c59e0c
-frame	3512	46954cd4
-frame	3513	9981f06
-frame	3514	4742ff39
-frame	3515	c6c168da
-frame	3516	ed1bcef7
-frame	3517	bb18375e
-frame	3518	28f0beab
-frame	3519	cd4d8ec0
-frame	3520	59837032
-frame	3521	335baf3d
-frame	3522	7c302f41
-frame	3523	9dcf1c4d
-frame	3524	8b5901eb
-frame	3525	21bc2d3b
-frame	3526	b86ba13f
-frame	3527	4109669
-frame	3528	4cbea0c5
-frame	3529	64eb3aba
-frame	3530	8fed4317
-frame	3531	b3e29f4d
-frame	3532	7569cfcd
-frame	3533	c3f028bb
-frame	3534	f1dd07b3
-frame	3535	b4c2e16
-frame	3536	273e0fce
-frame	3537	92986bfd
-frame	3538	39a78c3e
-frame	3539	5b7c9f8f
-frame	3540	35ffcd53
-frame	3541	ba6156a6
-frame	3542	86dfaf4b
-frame	3543	a9b93ac4
-frame	3544	b354eaf2
-frame	3545	83470a47
-frame	3546	6c95bf3d
-frame	3547	7f0ec26b
-frame	3548	f0d5dcc0
-frame	3549	a2ebf162
-frame	3550	a3164eab
-frame	3551	a6cf0856
-frame	3552	47226bde
-frame	3553	206a50c1
-frame	3554	4d3121b7
-frame	3555	296ffa97
-frame	3556	56bd279c
-frame	3557	2acd0056
-frame	3558	2788b624
-frame	3559	c744bbb2
-frame	3560	79c3a092
-frame	3561	62620461
-frame	3562	5283657d
-frame	3563	90b322fb
-frame	3564	699555
-frame	3565	2993ed8d
-frame	3566	f45ea655
-frame	3567	c2d4930f
-frame	3568	d4cceafe
-frame	3569	ff63a220
-frame	3570	4878637
-frame	3571	e27a895b
-frame	3572	c23a26b9
-frame	3573	c309f099
-frame	3574	94964d33
-frame	3575	a81e08fd
-frame	3576	d51abc4e
-frame	3577	19cc2c6b
-frame	3578	411c5b7f
-frame	3579	c4ff2093
-frame	3580	20d36886
-frame	3581	6458dac0
-frame	3582	7ec0b299
-frame	3583	bd0676a6
-frame	3584	c3627e73
-frame	3585	3103f6fa
-frame	3586	b213a819
-frame	3587	fa7bbdaa
-frame	3588	3453e07d
-frame	3589	8c13961e
-frame	3590	92bf32bc
-frame	3591	bd0676a6
-frame	3592	603d68b7
-frame	3593	1ba10ec0
-frame	3594	6ecdbc1e
-frame	3595	4e664bd0
-frame	3596	f6e22d87
-frame	3597	840e2e02
-frame	3598	175fbc80
-frame	3599	9e968a1
-frame	3600	192d0f58
+frame	3481	fcec0ff5
+frame	3482	564103c3
+frame	3483	dca9e2ce
+frame	3484	258a3968
+frame	3485	cf2203e1
+frame	3486	b7a78ea9
+frame	3487	e9b0a330
+frame	3488	564103c3
+frame	3489	82cad1cd
+frame	3490	28577c20
+frame	3491	ca00f23b
+frame	3492	58a6a815
+frame	3493	2eed7a19
+frame	3494	fdbca472
+frame	3495	e4573927
+frame	3496	d2a784bc
+frame	3497	acec472d
+frame	3498	12a48ffa
+frame	3499	9d0c22fc
+frame	3500	64bd3635
+frame	3501	f97d4043
+frame	3502	a1700e5f
+frame	3503	6130d4db
+frame	3504	209e2669
+frame	3505	6ce5c436
+frame	3506	ee3ffa0
+frame	3507	d7331bb
+frame	3508	8c24141e
+frame	3509	67228ae0
+frame	3510	19af2a6d
+frame	3511	53dc5073
+frame	3512	65364e33
+frame	3513	f963f881
+frame	3514	1fe6449a
+frame	3515	bdedc9f1
+frame	3516	8a1abfd8
+frame	3517	c0d92355
+frame	3518	4c08e41c
+frame	3519	e930ab93
+frame	3520	ebd165a9
+frame	3521	71f34efe
+frame	3522	fa1d33c2
+frame	3523	5e8af26a
+frame	3524	f40d45f0
+frame	3525	f1acbe4
+frame	3526	a1a1aa30
+frame	3527	234e41aa
+frame	3528	a8c77bce
+frame	3529	1280cc55
+frame	3530	d0f4431c
+frame	3531	ffe88a22
+frame	3532	d7f6098e
+frame	3533	7355b714
+frame	3534	db7e6628
+frame	3535	4e76ebc9
+frame	3536	4842c2e9
+frame	3537	c1fd67c6
+frame	3538	24c27d
+frame	3539	d1c62da0
+frame	3540	c774ee30
+frame	3541	fb38809d
+frame	3542	90718a8c
+frame	3543	d212f6b3
+frame	3544	f10f6ef1
+frame	3545	c48a9be8
+frame	3546	abda8676
+frame	3547	5d2d9cd4
+frame	3548	bc89f537
+frame	3549	23a5b1ed
+frame	3550	5016da7c
+frame	3551	c5ea65a1
+frame	3552	c536b689
+frame	3553	e1f6f3c6
+frame	3554	70dd5dcc
+frame	3555	ff5fba80
+frame	3556	7146c987
+frame	3557	b8e259ed
+frame	3558	4f4b02e3
+frame	3559	144a5521
+frame	3560	8846876d
+frame	3561	119f4876
+frame	3562	dd17e702
+frame	3563	4e92c5b0
+frame	3564	3c63de5e
+frame	3565	34027a3e
+frame	3566	e431baf2
+frame	3567	8410ebf0
+frame	3568	a37ad619
+frame	3569	ee972aab
+frame	3570	f71df890
+frame	3571	c5306ec8
+frame	3572	9c0583e2
+frame	3573	fcd943ee
+frame	3574	ef05d7a4
+frame	3575	a1746756
+frame	3576	226b594d
+frame	3577	2896f8
+frame	3578	f61c9ed0
+frame	3579	f665b4
+frame	3580	febc5179
+frame	3581	dd09eef7
+frame	3582	713caf22
+frame	3583	15f3dc5
+frame	3584	b5759a1c
+frame	3585	6985e529
+frame	3586	ea0fe1d2
+frame	3587	9b1983d
+frame	3588	784364a6
+frame	3589	cef3cff5
+frame	3590	ff9f5f
+frame	3591	15f3dc5
+frame	3592	de0801d8
+frame	3593	d6d36b0b
+frame	3594	9aa2ee89
+frame	3595	7bc27333
+frame	3596	3f9fa128
+frame	3597	3f30e535
+frame	3598	6eaab4eb
+frame	3599	e3793dde
+frame	3600	94a54d63
 state	3600	play	{"t":59.98,"gap":16,"on":"floor","phase":"run","phaseT":-0.02,"timeLeft":121.63,"lives":3,"role":"predator","difficulty":"mid","catches":0,"winner":"","gained":"","seed":653649865,"predator":{"role":"
 loop	log	none	no loop() step was marked
 first	log	none	no state.beat
 pressure	none	the game set no number state.margin in play
-steptime	3600	0.086	2.700
-frametime	60	66.0	312.6	60	60	50
-done	3600	play	stop	60.0	13583
-console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+steptime	3600	0.087	2.800
+frametime	60	69.4	371.6	60	60	52
+done	3600	play	stop	60.0	13991
+console	0	[.WebGL-0x10c00b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10c00b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10c00b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10c00b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
 measured	1280x720
 text	play	html	592,26,688,78	12.3	16.26	inside	2:02
 text	play	html	1028,33,1105,62	12.3	16.26	inside	FOOD
-screen	3600	play	735b741c	drawn
+screen	3600	play	67cc59a3	drawn
 uncaught	0
-shot	/Users/oseung-yeon/backroom-tag/production/qa/evidence/grow-backroom-tag/story.png	597705
+shot	/Users/oseung-yeon/backroom-tag/production/qa/evidence/grow-backroom-tag/story.png	696776

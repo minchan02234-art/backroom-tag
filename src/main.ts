@@ -8,6 +8,7 @@ import * as W from './game/world';
 import * as M from './game/match';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
+import { Dust } from './render/dust';
 
 type Role = M.Role;
 type Diff = M.Diff;
@@ -420,7 +421,10 @@ const hooks: M.Hooks<Runner> = {
       Object.defineProperty(e, k, { value: v, enumerable: false });
   },
   teleporting(e) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; },
-  teleported(e) { targetQuat(e, e.vq); resetLean(e); if (e === state.player) cam.shake = tune.shake_time; },
+  teleported(e) {
+    targetQuat(e, e.vq); resetLean(e); if (e === state.player) cam.shake = tune.shake_time;
+    if (e.surf === 'wall') dust.burst(e.feet, e.n); // a puff where it lands on the wall
+  },
   turned(e, tox, toz, hx, hz) { // the held keys keep meaning the same way round the corner
     if (!e.isCpu && latch) { latch.yaw += Math.atan2(tox, toz) - Math.atan2(hx, hz); latch.on = surfKey(e.surf, e.n.x, e.n.z); }
     targetQuat(e, e.vq); resetLean(e);
@@ -429,10 +433,12 @@ const hooks: M.Hooks<Runner> = {
   placed(m) {
     match_ = m; state = m.state; world = m.world;
     for (const e of [state.predator, state.food]) { e.ghost.visible = false; targetQuat(e, e.vq); resetLean(e); }
+    dust.clear();
     snapCamera();
   },
 };
 const actors = new THREE.Group(); scene3.add(actors);
+const dust = new Dust(tune, m => lamps.apply(m, 'glow')); scene3.add(dust.points);
 const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
 function targetQuat(e: Runner, out: THREE.Quaternion): void {
   const fwd = e.surf === 'wall' ? e.face : e.heading;
@@ -477,14 +483,14 @@ const isPlay = (v: string | null | undefined): v is PlayAs => v === 'predator' |
 let playAs: PlayAs = 'random';
 /** The lobby's row the keys move in: 0 the CPU level, 1 the way to play. */
 let menuRow = 0;
-const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0, dist: 0, prevDist: 0 };
+const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0, dist: 0, prevDist: 0, wide: 0, prevWide: 0 };
 // Where the view looks: at the body, or out in the corridor beside a body on a wall.
 function lookX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * tune.cam_wall_out : e.feet.x; }
 function lookZ(e: Runner): number { return e.surf === 'wall' ? e.feet.z + e.n.z * tune.cam_wall_out : e.feet.z; }
 function snapCamera(): void {
   const e = state.player;
   cam.yaw = cam.prevYaw = Math.atan2(e.heading.x, e.heading.z);
-  cam.focus.set(lookX(e), 0, lookZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; latch = null; cam.yawVel = 0;
+  cam.focus.set(lookX(e), 0, lookZ(e)); cam.prevFocus.copy(cam.focus); cam.shake = 0; cam.wide = cam.prevWide = 0; latch = null; cam.yawVel = 0;
   cam.dist = cam.prevDist = camRoom(cam.focus.x, cam.focus.z, cam.yaw);
 }
 function reset(): void {
@@ -535,6 +541,10 @@ function updateCamera(dt: number): void {
   const k = 1 - Math.exp(-tune.cam_slide_follow * dt);
   cam.focus.x += (lookX(e) - cam.focus.x) * k; cam.focus.z += (lookZ(e) - cam.focus.z) * k;
   cam.shake = Math.max(0, cam.shake - dt); cam.t += dt;
+  // a fast run widens the view a little, eased in and out so it never jumps
+  const fast = Math.max(0, Math.min(1, (e.speed / Math.max(0.1, tune.food_speed) - tune.fov_speed_from) / Math.max(0.01, tune.fov_speed_full - tune.fov_speed_from)));
+  cam.prevWide = cam.wide;
+  cam.wide += (fast * tune.fov_speed_boost - cam.wide) * (1 - Math.exp(-tune.fov_speed_ease * dt));
   // never inside a wall: pull in quickly, ease back out, so the distance never jumps
   const room = camRoom(cam.focus.x, cam.focus.z, cam.yaw);
   cam.prevDist = cam.dist;
@@ -577,6 +587,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
       const was = state.phase;
       M.stepMatch(match_, dt, () => { readHuman(state.player); M.cpuThink(match_, state.cpu, state.player, dt); });
+      dust.step(dt);
       if (was !== 'caught') updateCamera(dt);
       if (state.phase === 'done') { scene = 'results'; resultsLock = 0.6; }
     },
@@ -768,7 +779,8 @@ function tick(): void {
   drawFrame();
 }
 function drawFrame(): void {
-  if (camera.fov !== tune.fov) { camera.fov = tune.fov; camera.updateProjectionMatrix(); }
+  const fov = tune.fov + cam.prevWide + (cam.wide - cam.prevWide) * ALPHA; // degrees: the base view, widened by speed
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   const see = sightOf(state.player.role); // the food sees less far
   if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
   syncWorldMeshes();
