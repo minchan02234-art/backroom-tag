@@ -25,8 +25,7 @@
     border: 0.4vh solid #8a877c; }
   .pip.full { background: #f6f3e6; border-color: #f6f3e6; }
   #minimap { position: absolute; right: 3vw; bottom: 3.4vh; border-radius: 50%; }
-  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0;
-    background: radial-gradient(ellipse at center, rgba(200, 20, 10, 0.15), rgba(160, 10, 5, 0.85)); }
+  #dark { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: #000; }
 
   /* Title, role call, pause, results: HTML over the scene */
   .screen { flex-direction: column; align-items: center; justify-content: center; text-align: center;
@@ -66,7 +65,7 @@
   <canvas id="minimap"></canvas>
   <div id="lives"><b>FOOD</b><i class="pip full"></i><i class="pip full"></i><i class="pip full"></i></div>
 </div>
-<div id="flash"></div>
+<div id="dark"></div>
 
 <div id="title" class="layer screen">
   <h1>백룸 태그</h1>

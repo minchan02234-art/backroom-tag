@@ -6,6 +6,7 @@ import { clock, install, manual, params } from './hook';
 import { STEP, fmtClock, rad, surfKey } from './game/rules';
 import * as W from './game/world';
 import * as M from './game/match';
+import * as T from './game/tentacle';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
 import { Dust } from './render/dust';
@@ -20,6 +21,8 @@ type Runner = M.Runner & {
   readonly mesh: Figure; readonly ghost: Figure;
   readonly blob: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   readonly mat: THREE.MeshPhongMaterial; readonly ghostMat: THREE.MeshBasicMaterial; readonly vq: THREE.Quaternion;
+  /** The predator's catch tentacles (the food has none). */
+  readonly tent: THREE.Group;
 };
 /** The match as a check reads it (window.game.state). */
 type State = M.State<Runner>;
@@ -433,6 +436,58 @@ function copyPose(dst: Figure, src: Figure): void {
 function lookScale(e: { role: Role }): number { return e.role === 'predator' ? tune.predator_look_scale : 1; }
 const COLORS: Record<Role, number> = { predator: 0xd42a22, food: 0xf3f1ea };
 
+// ---- The catch: tentacles out of the predator, wound round the food (src/game/tentacle.ts) ----
+/** Pieces along one tentacle: one between each two of its points. */
+const TENT_PIECES = T.REACH_POINTS + T.COIL_POINTS;
+/**
+ * The predator's tentacles, made once with its own flat red: as many as the tweak panel allows,
+ * each a chain of faceted five-sided pieces. Hidden but in the catch beat.
+ */
+function buildTentacles(mat: THREE.Material): THREE.Group {
+  const g = new THREE.Group(); g.visible = false;
+  for (let i = 0; i < CONFIG.tentacle_count.max; i++) {
+    const strand = new THREE.Group();
+    for (let j = 0; j < TENT_PIECES; j++) {
+      const geo = new THREE.CylinderGeometry(1, 1, 1, 5, 1); geo.translate(0, 0.5, 0);
+      strand.add(new THREE.Mesh(facet(geo, 0.25, 40 + i * 31 + j), mat));
+    }
+    g.add(strand);
+  }
+  return g;
+}
+const _ta = new V3(), _tb = new V3(), _tq = new THREE.Quaternion();
+/** Lays the tentacles along the beat's reach and wrap, from the predator to the food. */
+function poseTentacles(p: Runner, f: Runner, beat: T.Beat): void {
+  const g: THREE.Group = p.tent, n = Math.round(tune.tentacle_count);
+  g.visible = beat.reach > 0;
+  if (!g.visible) return;
+  const grab: T.Grab = {
+    from: p.feet, fromUp: p.n, fromH: p.h * lookScale(p),
+    to: f.feet, toUp: f.n, toH: f.h * lookScale(f), coilR: f.r * 1.05 + tune.tentacle_width * 0.5,
+    // the room a loop has: off the floor or ceiling the corridor's height, off a wall its width
+    over: (p.surf === 'wall' ? world.cw : world.H) - 0.2,
+    side: (p.surf === 'wall' ? world.H : world.cw) * 0.45,
+  };
+  g.children.forEach((strand, i) => {
+    strand.visible = i < n;
+    if (!strand.visible) return;
+    const pts = T.tentaclePoints(i, n, grab, beat.reach, beat.wrap);
+    strand.children.forEach((piece, j) => {
+      piece.visible = j + 1 < pts.length;
+      if (!piece.visible) return;
+      _ta.set(pts[j].x, pts[j].y, pts[j].z); _tb.set(pts[j + 1].x, pts[j + 1].y, pts[j + 1].z).sub(_ta);
+      const len = _tb.length(), w = tune.tentacle_width * (1 - 0.75 * j / TENT_PIECES);
+      if (len < 1e-4) { piece.visible = false; return; }
+      piece.position.copy(_ta); piece.quaternion.copy(_tq.setFromUnitVectors(UP, _tb.normalize()));
+      piece.scale.set(w, len * 1.1, w); // a little overlap, so the chain shows no gaps at its bends
+    });
+  });
+}
+/** The catch beat now, from the 'caught' phase's time left. */
+function beatNow(): T.Beat {
+  return T.catchBeat(state.phaseT, tune.catch_pause, tune.catch_fade, tune.tentacle_reach_share);
+}
+
 // ---- Runners: the rules are in src/game/match.ts; here each is given what draws it ---------
 const UP = new V3(0, 1, 0);
 /** The match's hooks: what the game does beside the rules, the drawing and the view. */
@@ -447,6 +502,7 @@ const hooks: M.Hooks<Runner> = {
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.5 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: texBlob, transparent: true, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     actors.add(mesh, ghost, blob);
+    if (e.role === 'predator') { const tent = buildTentacles(mat); actors.add(tent); Object.defineProperty(e, 'tent', { value: tent, enumerable: false }); }
     // what draws the runner stays out of the state a check reads
     for (const [k, v] of Object.entries({ mesh, ghost, blob, mat, ghostMat, vq: new THREE.Quaternion() }))
       Object.defineProperty(e, k, { value: v, enumerable: false });
@@ -539,6 +595,8 @@ function reset(): void {
 }
 let match_: M.Match<Runner>;
 let resultsLock = 0;
+/** Seconds the results ignore keys after they come up. */
+const RESULTS_LOCK = 0.6;
 function startMatch(): void { reset(); scene = 'play'; }
 function updateCamera(dt: number): void {
   const e = state.player;
@@ -620,7 +678,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       M.stepMatch(match_, dt, () => { readHuman(state.player); M.cpuThink(match_, state.cpu, state.player, dt); });
       dust.step(dt);
       if (was !== 'caught') updateCamera(dt);
-      if (state.phase === 'done') { scene = 'results'; resultsLock = 0.6; }
+      if (state.phase === 'done') { scene = 'results'; resultsLock = RESULTS_LOCK; }
     },
     draw() {
       const yaw = cam.prevYaw + (cam.yaw - cam.prevYaw) * ALPHA;
@@ -664,17 +722,28 @@ function drawActors(alpha: number, still: number): void {
     e.blob.position.set(e.mesh.position.x + (e.surf === 'wall' ? e.n.x * e.h / 2 : 0), 0.02, e.mesh.position.z + (e.surf === 'wall' ? e.n.z * e.h / 2 : 0));
     e.blob.material.opacity = e.surf === 'floor' ? 0.6 : 0.3 - Math.min(0.12, hgt * 0.03); // the contact shadow; the lamps cast the rest
     let glow = 0;
-    if (state.phase === 'caught') { // the catch: a held beat, the predator flares, the food flickers
-      const t = state.t * 30;
-      if (e.role === 'predator') glow = 0.5 + 0.5 * Math.sin(t);
-      else e.mesh.visible = Math.sin(t * 1.3) > -0.3;
-    }
+    if (state.phase === 'caught' && e.role === 'predator') glow = 0.25 + 0.25 * Math.sin(state.t * 30); // the predator flares as it grabs
     e.mat.emissive.setRGB(glow * 0.7, glow * 0.05, glow * 0.03);
   }
+  // the catch: the tentacles reach and wind, only now; no other phase shows them
+  poseTentacles(state.predator, state.food, state.phase === 'caught' ? beatNow() : { reach: 0, wrap: 0, dark: 0 });
 }
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
-const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', play: '', row: -1, flash: -1 };
+const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', play: '', row: -1, dark: -1 };
+/**
+ * How dark the screen is: going dark at the end of the catch beat, then lifting over the same
+ * time once the next life is placed, or as the results come up after the last catch.
+ */
+function darkNow(): number {
+  const fade = tune.catch_fade;
+  let d = 0;
+  if (scene === 'play' || scene === 'pause') {
+    if (state.phase === 'caught') d = beatNow().dark;
+    else if (state.phase === 'ready' && state.catches > 0) d = T.darkLifting(tune.ready_pause - state.phaseT, fade);
+  } else if (scene === 'results' && state.winner === 'predator') d = T.darkLifting(RESULTS_LOCK - resultsLock, fade);
+  return Math.round(d * 40) / 40;
+}
 function drawUI(): void {
   if (ui.scene !== scene || ui.phase !== state.phase) {
     ui.scene = scene; ui.phase = state.phase;
@@ -715,8 +784,7 @@ function drawUI(): void {
     document.querySelectorAll<HTMLButtonElement>('#plays button').forEach(b => b.classList.toggle('sel', b.dataset.play === playAs));
     $('diffRow').classList.toggle('focus', menuRow === 0); $('playRow').classList.toggle('focus', menuRow === 1);
   }
-  const fl = scene === 'play' && state.phase === 'caught' ? Math.round(Math.min(1, state.phaseT / Math.max(0.01, tune.catch_pause) + 0.25) * 20) : 0;
-  if (ui.flash !== fl) { ui.flash = fl; $('flash').style.opacity = String(fl / 20 * 0.8); }
+  if (ui.dark !== darkNow()) { ui.dark = darkNow(); $('dark').style.opacity = String(ui.dark); }
 }
 document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => { if (isDiff(b.dataset.diff ?? null)) { difficulty = b.dataset.diff as Diff; menuRow = 0; } b.blur(); }));
 document.querySelectorAll<HTMLButtonElement>('#plays button').forEach(b => b.addEventListener('click', () => {

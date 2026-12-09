@@ -8,7 +8,11 @@ holds no comments. The values themselves are in `data/config.json`.
 ---- 한 판 ----
 - `match_time`: s, 푸드가 버티면 이기는 시간
 - `lives`: 푸드의 라이프
-- `catch_pause`: s, 잡힌 뒤 멈추는 연출 [지시문]
+- `catch_pause`: s, 잡힌 뒤 촉수 연출의 전체 길이. 이 동안 시계는 멈춘다 [지시문]
+- `catch_fade`: s, 촉수 연출 끝의 화면이 어두워지는 시간 (catch_pause 안에 들어간다). 다음 목숨이 놓인 뒤 같은 시간에 걸쳐 다시 밝아진다
+- `tentacle_count`: 잡힐 때 프레데터 몸에서 뻗어 나오는 촉수 가닥 수
+- `tentacle_reach_share`: 어두워지기 전 시간 중 촉수가 푸드까지 뻗는 데 쓰는 몫. 나머지 동안 휘감는다
+- `tentacle_width`: m, 촉수 뿌리의 굵기 (끝으로 갈수록 가늘어진다). 보이는 것만 바뀌고 판정에는 영향 없음
 - `ready_pause`: s, 다시 놓인 뒤 출발 전 멈춤
 - `role_intro`: s, 역할 발표
 - `restart_distance`: m, 다시 시작할 때 벌리는 거리 [지시문]
