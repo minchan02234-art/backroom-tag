@@ -1,155 +1,147 @@
-browser	/c/Program Files/Google/Chrome/Application/chrome.exe
-time	2026-12-09 04:04:33
+browser	/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+time	2026-12-09 11:34:04
 render	cheap
-webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)
 ua	HeadlessChrome/158.0.0.0
 scene	0	title
-state	0	title	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"food","difficulty":"mid","catches":0,"winner":"","gained":"","seed":-2046118303,"predator":{"role":"predator",
+state	0	title	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"predator","difficulty":"mid","catches":0,"winner":"","gained":"","seed":653649865,"predator":{"role":"predator
 scene	1	play
-state	1	play	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"food","difficulty":"mid","catches":0,"winner":"","gained":"","seed":-2046118303,"predator":{"role":"predator",
+state	1	play	{"t":0,"gap":0,"on":"floor","phase":"intro","phaseT":1.6,"timeLeft":180,"lives":3,"role":"predator","difficulty":"mid","catches":0,"winner":"","gained":"","seed":653649865,"predator":{"role":"predator
 playinput	124	ArrowUp
-scene	1444	results
-state	1444	results	{"t":24.05,"gap":0,"on":"floor","phase":"done","phaseT":0,"timeLeft":162.62,"lives":0,"role":"food","difficulty":"mid","catches":3,"winner":"predator","gained":"패배","seed":-2046118303,"predator":{"rol
-frame	3481	c932a72e
-frame	3482	c932a72e
-frame	3483	c932a72e
-frame	3484	c932a72e
-frame	3485	c932a72e
-frame	3486	c932a72e
-frame	3487	c932a72e
-frame	3488	c932a72e
-frame	3489	c932a72e
-frame	3490	c932a72e
-frame	3491	c932a72e
-frame	3492	c932a72e
-frame	3493	c932a72e
-frame	3494	c932a72e
-frame	3495	c932a72e
-frame	3496	c932a72e
-frame	3497	c932a72e
-frame	3498	c932a72e
-frame	3499	c932a72e
-frame	3500	c932a72e
-frame	3501	c932a72e
-frame	3502	c932a72e
-frame	3503	c932a72e
-frame	3504	c932a72e
-frame	3505	c932a72e
-frame	3506	c932a72e
-frame	3507	c932a72e
-frame	3508	c932a72e
-frame	3509	c932a72e
-frame	3510	c932a72e
-frame	3511	c932a72e
-frame	3512	c932a72e
-frame	3513	c932a72e
-frame	3514	c932a72e
-frame	3515	c932a72e
-frame	3516	c932a72e
-frame	3517	c932a72e
-frame	3518	c932a72e
-frame	3519	c932a72e
-frame	3520	c932a72e
-frame	3521	c932a72e
-frame	3522	c932a72e
-frame	3523	c932a72e
-frame	3524	c932a72e
-frame	3525	c932a72e
-frame	3526	c932a72e
-frame	3527	c932a72e
-frame	3528	c932a72e
-frame	3529	c932a72e
-frame	3530	c932a72e
-frame	3531	c932a72e
-frame	3532	c932a72e
-frame	3533	c932a72e
-frame	3534	c932a72e
-frame	3535	c932a72e
-frame	3536	c932a72e
-frame	3537	c932a72e
-frame	3538	c932a72e
-frame	3539	c932a72e
-frame	3540	c932a72e
-frame	3541	c932a72e
-frame	3542	c932a72e
-frame	3543	c932a72e
-frame	3544	c932a72e
-frame	3545	c932a72e
-frame	3546	c932a72e
-frame	3547	c932a72e
-frame	3548	c932a72e
-frame	3549	c932a72e
-frame	3550	c932a72e
-frame	3551	c932a72e
-frame	3552	c932a72e
-frame	3553	c932a72e
-frame	3554	c932a72e
-frame	3555	c932a72e
-frame	3556	c932a72e
-frame	3557	c932a72e
-frame	3558	c932a72e
-frame	3559	c932a72e
-frame	3560	c932a72e
-frame	3561	c932a72e
-frame	3562	c932a72e
-frame	3563	c932a72e
-frame	3564	c932a72e
-frame	3565	c932a72e
-frame	3566	c932a72e
-frame	3567	c932a72e
-frame	3568	c932a72e
-frame	3569	c932a72e
-frame	3570	c932a72e
-frame	3571	c932a72e
-frame	3572	c932a72e
-frame	3573	c932a72e
-frame	3574	c932a72e
-frame	3575	c932a72e
-frame	3576	c932a72e
-frame	3577	c932a72e
-frame	3578	c932a72e
-frame	3579	c932a72e
-frame	3580	c932a72e
-frame	3581	c932a72e
-frame	3582	c932a72e
-frame	3583	c932a72e
-frame	3584	c932a72e
-frame	3585	c932a72e
-frame	3586	c932a72e
-frame	3587	c932a72e
-frame	3588	c932a72e
-frame	3589	c932a72e
-frame	3590	c932a72e
-frame	3591	c932a72e
-frame	3592	c932a72e
-frame	3593	c932a72e
-frame	3594	c932a72e
-frame	3595	c932a72e
-frame	3596	c932a72e
-frame	3597	c932a72e
-frame	3598	c932a72e
-frame	3599	c932a72e
-frame	3600	c932a72e
-state	3600	results	{"t":24.05,"gap":0,"on":"floor","phase":"done","phaseT":0,"timeLeft":162.62,"lives":0,"role":"food","difficulty":"mid","catches":3,"winner":"predator","gained":"패배","seed":-2046118303,"predator":{"rol
+frame	3481	4bdeeb06
+frame	3482	e59ca808
+frame	3483	8d66ec21
+frame	3484	5fd36b33
+frame	3485	74b37632
+frame	3486	177682ce
+frame	3487	1eb55cf7
+frame	3488	e59ca808
+frame	3489	2a11a7f2
+frame	3490	49e9231f
+frame	3491	15c654d0
+frame	3492	6fb320aa
+frame	3493	45ba7a5e
+frame	3494	f983ef21
+frame	3495	7feaae70
+frame	3496	476c4db3
+frame	3497	c04219e6
+frame	3498	fca2b3e1
+frame	3499	7f93da2f
+frame	3500	4eecbc5e
+frame	3501	c678b7e0
+frame	3502	2483e700
+frame	3503	54e43b40
+frame	3504	f1b3fd92
+frame	3505	b8b56551
+frame	3506	8e87f8d7
+frame	3507	120e813c
+frame	3508	fe3bccfd
+frame	3509	6459b993
+frame	3510	bf970906
+frame	3511	a0c59e0c
+frame	3512	46954cd4
+frame	3513	9981f06
+frame	3514	4742ff39
+frame	3515	c6c168da
+frame	3516	ed1bcef7
+frame	3517	bb18375e
+frame	3518	28f0beab
+frame	3519	cd4d8ec0
+frame	3520	59837032
+frame	3521	335baf3d
+frame	3522	7c302f41
+frame	3523	9dcf1c4d
+frame	3524	8b5901eb
+frame	3525	21bc2d3b
+frame	3526	b86ba13f
+frame	3527	4109669
+frame	3528	4cbea0c5
+frame	3529	64eb3aba
+frame	3530	8fed4317
+frame	3531	b3e29f4d
+frame	3532	7569cfcd
+frame	3533	c3f028bb
+frame	3534	f1dd07b3
+frame	3535	b4c2e16
+frame	3536	273e0fce
+frame	3537	92986bfd
+frame	3538	39a78c3e
+frame	3539	5b7c9f8f
+frame	3540	35ffcd53
+frame	3541	ba6156a6
+frame	3542	86dfaf4b
+frame	3543	a9b93ac4
+frame	3544	b354eaf2
+frame	3545	83470a47
+frame	3546	6c95bf3d
+frame	3547	7f0ec26b
+frame	3548	f0d5dcc0
+frame	3549	a2ebf162
+frame	3550	a3164eab
+frame	3551	a6cf0856
+frame	3552	47226bde
+frame	3553	206a50c1
+frame	3554	4d3121b7
+frame	3555	296ffa97
+frame	3556	56bd279c
+frame	3557	2acd0056
+frame	3558	2788b624
+frame	3559	c744bbb2
+frame	3560	79c3a092
+frame	3561	62620461
+frame	3562	5283657d
+frame	3563	90b322fb
+frame	3564	699555
+frame	3565	2993ed8d
+frame	3566	f45ea655
+frame	3567	c2d4930f
+frame	3568	d4cceafe
+frame	3569	ff63a220
+frame	3570	4878637
+frame	3571	e27a895b
+frame	3572	c23a26b9
+frame	3573	c309f099
+frame	3574	94964d33
+frame	3575	a81e08fd
+frame	3576	d51abc4e
+frame	3577	19cc2c6b
+frame	3578	411c5b7f
+frame	3579	c4ff2093
+frame	3580	20d36886
+frame	3581	6458dac0
+frame	3582	7ec0b299
+frame	3583	bd0676a6
+frame	3584	c3627e73
+frame	3585	3103f6fa
+frame	3586	b213a819
+frame	3587	fa7bbdaa
+frame	3588	3453e07d
+frame	3589	8c13961e
+frame	3590	92bf32bc
+frame	3591	bd0676a6
+frame	3592	603d68b7
+frame	3593	1ba10ec0
+frame	3594	6ecdbc1e
+frame	3595	4e664bd0
+frame	3596	f6e22d87
+frame	3597	840e2e02
+frame	3598	175fbc80
+frame	3599	9e968a1
+frame	3600	192d0f58
+state	3600	play	{"t":59.98,"gap":16,"on":"floor","phase":"run","phaseT":-0.02,"timeLeft":121.63,"lives":3,"role":"predator","difficulty":"mid","catches":0,"winner":"","gained":"","seed":653649865,"predator":{"role":"
 loop	log	none	no loop() step was marked
 first	log	none	no state.beat
-ending	log	results	gained	패배
 pressure	none	the game set no number state.margin in play
-steptime	3600	0.006	6.000
-frametime	24	11.5	72.8	60	1	1
-done	3600	results	stop	60.0	3262
-console	0	[.WebGL-0x39ac00606a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x39ac00606a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x39ac00606a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-console	0	[.WebGL-0x39ac00606a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+steptime	3600	0.086	2.700
+frametime	60	66.0	312.6	60	60	50
+done	3600	play	stop	60.0	13583
+console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	0	[.WebGL-0x10400b34200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
 measured	1280x720
-text	results	html	592,26,688,83	13.5	16.26	inside	2:43
-text	results	html	1024,33,1105,66	13.5	16.26	inside	FOOD
-text	results	html	582,209,698,286	13.5	6.04	inside	패배
-text	results	html	543,301,737,329	13.5	14.40	inside	3번 모두 잡혔습니다
-text	results	html	411,338,869,361	13.5	8.53	inside	역할: 푸드 · 잡은/잡힌 횟수: 3 · 남은 시간: 2:43 · CPU: 중간
-text	results	html	530,409,750,443	13.5	4.55	inside	Enter 로 다시 하기
-text	results	html	584,472,696,501	13.5	11.32	inside	T: 타이틀로
-screen	3600	results	afb26efa	drawn
+text	play	html	592,26,688,78	12.3	16.26	inside	2:02
+text	play	html	1028,33,1105,62	12.3	16.26	inside	FOOD
+screen	3600	play	735b741c	drawn
 uncaught	0
-shot	/c/Users/minch/backroom-tag/production/qa/evidence/grow-backroom-tag/story.png	281087
+shot	/Users/oseung-yeon/backroom-tag/production/qa/evidence/grow-backroom-tag/story.png	597705

@@ -35,6 +35,11 @@ holds no comments. The values themselves are in `data/config.json`.
 - `flow_max`: 속도 배율 상한
 - `flow_decay`: 초당 빠지는 속도 배율
 - `wall_run_height`: m, 벽을 달릴 때 발이 닿는 높이
+- `run_swing`: 달릴 때 팔다리를 휘젓는 크기. 푸드의 최고 속도로 달릴 때 기준이고, 더 빠르면(프레데터, 흐름 가속) 그만큼 더 커진다. 걸음 박자는 원래부터 속도에 비례해 빨라진다
+- `run_lean`: rad, 최고 속도로 달릴 때 몸이 발을 축으로 앞으로 숙여지는 각도
+- `run_bob`: m, 발이 닿는 박자에 맞춰 몸이 위아래로 출렁이는 높이 (한 걸음 주기에 두 번)
+- `turn_lean`: 방향을 틀 때 몸이 트는 쪽으로 기우는 정도. 도는 빠르기(rad/s)에 곱한다
+- `turn_lean_max`: rad, 방향을 틀 때 기우는 최대 각도. 순간이동이나 벽 모서리를 돌 때는 기울지 않고 바로 선다
 - `afterimage_time`: s, 순간이동 잔상
 
 ---- 맵 ----

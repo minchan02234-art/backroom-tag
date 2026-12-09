@@ -249,13 +249,43 @@ function buildFigure(kind: Role, mat: THREE.Material): Figure {
   g.userData.parts = parts;
   return g;
 }
-function poseFigure(g: Figure, phase: number, amount: number): void { // a run cycle; amount 0 stands still
-  const p: Parts = g.userData.parts, s = Math.sin(phase) * amount, c = Math.cos(phase) * amount;
+/**
+ * A run cycle, all in the figure's own frame, so it runs the same on the floor, a wall or the
+ * ceiling. amount 0 stands still, 1 is a run at the food's top speed, more is faster still: the
+ * swing grows with it (the stride's beat already quickens with speed). lean is the roll into a
+ * turn, in radians. Only the drawing moves: the body the rules test is untouched.
+ */
+function poseFigure(g: Figure, phase: number, amount: number, lean = 0): void {
+  const p: Parts = g.userData.parts, a = amount * tune.run_swing;
+  const s = Math.sin(phase) * a, c = Math.cos(phase) * a;
   p.hipL.rotation.x = -s * 0.95; p.hipR.rotation.x = s * 0.95;
-  p.kneeL.rotation.x = 0.15 + Math.max(0, c) * 1.3; p.kneeR.rotation.x = 0.15 + Math.max(0, -c) * 1.3;
-  p.shL.rotation.x = s * 0.9; p.shR.rotation.x = -s * 0.9;
-  p.elbL.rotation.x = -0.35 - amount * 0.9; p.elbR.rotation.x = -0.35 - amount * 0.9;
-  p.body.position.y = Math.abs(c) * 0.04 * amount;
+  p.kneeL.rotation.x = 0.15 + Math.max(0, c) * 1.35; p.kneeR.rotation.x = 0.15 + Math.max(0, -c) * 1.35;
+  p.shL.rotation.x = s * 0.95; p.shR.rotation.x = -s * 0.95;
+  p.elbL.rotation.x = -0.35 - Math.min(1, amount) * 0.95 - Math.max(0, -s) * 0.35;
+  p.elbR.rotation.x = -0.35 - Math.min(1, amount) * 0.95 - Math.max(0, s) * 0.35;
+  p.chest.rotation.y = -s * 0.22; // the shoulders twist against the hips
+  // the body: lower as the legs pass under it, up in the stride's flight, twice a cycle
+  p.body.position.y = Math.abs(Math.sin(phase)) * tune.run_bob * Math.min(1.4, amount);
+  p.body.rotation.x = tune.run_lean * Math.min(1.4, amount); // tipped forward at the feet
+  p.body.rotation.z = lean;
+}
+/** The roll into a turn, per runner: the way it faced at the last step, and the roll now. */
+const turnLean = new WeakMap<Runner, { fw: THREE.Vector3; lean: number }>();
+const _tf = new V3(), _tc = new V3();
+/** Faces the lean's record the way the runner faces now (after a jump, a corner or a new match), with no roll. */
+function resetLean(e: Runner): void {
+  const r = turnLean.get(e) ?? { fw: new V3(), lean: 0 };
+  r.fw.set(0, 0, 1).applyQuaternion(e.vq); r.lean = 0; turnLean.set(e, r);
+}
+/** After each step: how fast the body turned about its surface's normal, eased into a roll toward the turn. */
+function stepLean(e: Runner): void {
+  const r = turnLean.get(e); if (!r) { resetLean(e); return; }
+  _tc.set(0, 0, 1).applyQuaternion(e.vq);
+  const w = Math.atan2(_tf.crossVectors(r.fw, _tc).dot(e.n), r.fw.dot(_tc)) / STEP; // rad/s, left turn positive
+  const run = Math.min(1.4, e.speed / Math.max(0.1, tune.food_speed));
+  const want = Math.max(-tune.turn_lean_max, Math.min(tune.turn_lean_max, -w * tune.turn_lean * run));
+  r.lean += (want - r.lean) * Math.min(1, STEP * 10);
+  r.fw.copy(_tc);
 }
 function copyPose(dst: Figure, src: Figure): void {
   const a: Parts = dst.userData.parts, b: Parts = src.userData.parts;
@@ -282,15 +312,15 @@ const hooks: M.Hooks<Runner> = {
       Object.defineProperty(e, k, { value: v, enumerable: false });
   },
   teleporting(e) { copyPose(e.ghost, e.mesh); e.ghost.visible = true; },
-  teleported(e) { targetQuat(e, e.vq); if (e === state.player) cam.shake = tune.shake_time; },
+  teleported(e) { targetQuat(e, e.vq); resetLean(e); if (e === state.player) cam.shake = tune.shake_time; },
   turned(e, tox, toz, hx, hz) { // the held keys keep meaning the same way round the corner
     if (!e.isCpu && latch) { latch.yaw += Math.atan2(tox, toz) - Math.atan2(hx, hz); latch.on = surfKey(e.surf, e.n.x, e.n.z); }
-    targetQuat(e, e.vq);
+    targetQuat(e, e.vq); resetLean(e);
   },
-  stepped(e) { targetQuat(e, _q); e.vq.slerp(_q, 0.35); if (e.ghostT <= 0) e.ghost.visible = false; },
+  stepped(e) { targetQuat(e, _q); e.vq.slerp(_q, 0.35); stepLean(e); if (e.ghostT <= 0) e.ghost.visible = false; },
   placed(m) {
     match_ = m; state = m.state; world = m.world;
-    for (const e of [state.predator, state.food]) { e.ghost.visible = false; targetQuat(e, e.vq); }
+    for (const e of [state.predator, state.food]) { e.ghost.visible = false; targetQuat(e, e.vq); resetLean(e); }
     snapCamera();
   },
 };
@@ -476,8 +506,8 @@ function drawActors(alpha: number, still: number): void {
   for (const e of [state.predator, state.food]) {
     e.mesh.visible = true;
     e.mesh.position.lerpVectors(e.prev, e.feet, alpha); e.mesh.quaternion.copy(e.vq);
-    const run = still >= 0 ? still : Math.min(1, e.speed / 4);
-    poseFigure(e.mesh, e.phase, run);
+    const run = still >= 0 ? still : Math.min(1.4, e.speed / Math.max(0.1, tune.food_speed));
+    poseFigure(e.mesh, e.phase, run, still >= 0 ? 0 : turnLean.get(e)?.lean ?? 0);
     if (e.ghost.visible) e.ghostMat.opacity = 0.45 * Math.max(0, e.ghostT / Math.max(0.01, tune.afterimage_time));
     const hgt = e.mesh.position.y + e.n.y * 0; // a soft shadow on the floor under the body
     e.blob.visible = true;
