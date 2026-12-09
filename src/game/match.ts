@@ -247,7 +247,7 @@ function updateRunner<R extends Runner>(m: Match<R>, e: R, dt: number): void {
     // free running on the wall: along it, and up or down it. Pushing into the wall is up.
     const tx = -e.n.z, tz = e.n.x, ox = e.n.x, oz = e.n.z;
     let s = d.x * tx + d.z * tz, u = -(d.x * ox + d.z * oz);
-    if (e.isCpu) { if (e.ai.same) { u = Math.max(-1, Math.min(1, (e.ai.gy - e.feet.y) * 4)); if (Math.abs(s) < 0.3) s = 0; } else if (e.ai.climb) { s = 0; u = 1; } else if (!e.ai.down && Math.abs(s) > 0.3) u = 0; else { s = 0; u = -1; } } // the CPU runs along, or steps down to the floor
+    if (e.isCpu) { if (e.ai.same) { u = Math.max(-1, Math.min(1, (e.ai.gy - e.feet.y) * 4)); if (Math.abs(s) < 0.3) s = 0; } else if (e.ai.climb) { if (P || Math.abs(s) <= 0.3) s = 0; u = 1; } else if (!e.ai.down && Math.abs(s) > 0.3) u = 0; else if (!P && Math.abs(s) > 0.3) u = -1; else { s = 0; u = -1; } } // the CPU runs along, or up or down (the food fleeing up or down a wall keeps running along it as it goes)
     const mag = Math.hypot(s, u);
     let target = 0;
     if (mag > 0.2) {
@@ -387,6 +387,13 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
     // surface and the food leaves the predator's
     const myKey = surfKey(e.surf, e.n.x, e.n.z), otKey = surfKey(other.surf, other.n.x, other.n.z);
     ai.down = false; ai.climb = false;
+    // the food on a wall with the predator close behind it on a wall: the middle of a wall has no
+    // way off by the button, so it runs up or down into reach of the ceiling or the floor, the one
+    // farther from the predator, and kicks off there (below),
+    // instead of lapping the pillar until it is caught
+    if (e.role === 'food' && e.surf === 'wall' && other.surf === 'wall' && gap < t.cpu_wall_exit_distance && rng() < skill) {
+      if (other.feet.y < e.feet.y) ai.climb = true; else ai.down = true; // the way off away from the predator: the ceiling above it, or the floor
+    }
     let follow: V3 | null = null;
     if (e.role === 'predator' && myKey !== otKey && gap < t.tp_range + 2) {
       let wall: V3 | null = null;
@@ -406,7 +413,10 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
         }
       }
       if (!follow && e.surf !== 'wall' && other.surf === 'wall') { // the food is on a wall: walk in under it, close enough to kick
-        ai.gx = other.feet.x + other.n.x * (e.r + 0.2); ai.gz = other.feet.z + other.n.z * (e.r + 0.2);
+        // only when the spot is in straight sight: a food on the far side of a pillar is reached by
+        // the way round (the path above), never by running into the pillar
+        const ux = other.feet.x + other.n.x * (e.r + 0.2), uz = other.feet.z + other.n.z * (e.r + 0.2);
+        if (W.los(w, mx, mz, ux, uz)) { ai.gx = ux; ai.gz = uz; }
       }
       if (!follow && !ai.climb && e.surf === 'wall') ai.down = true;    // no way across from here: step down
     }
@@ -432,6 +442,12 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
       }
       if (chosen) { ai.tp = true; ai.hint.copy(chosen); }
     }
+  }
+  // the food running up or down a wall to get off it kicks off the moment that surface is in reach,
+  // without waiting for its next thought: the choice was made then
+  const off = ai.down ? 'floor' : ai.climb ? 'ceil' : null;
+  if (e.role === 'food' && off && !ai.tp && e.surf === 'wall' && e.cd <= 0 && teleportOptions(m, e).some(o => o.surf === off)) {
+    ai.tp = true; ai.hint.copy(HINTS[0]); ai.want = off === 'floor' ? 'F' : 'C';
   }
   // on the food's own wall: straight at it, every step
   ai.same = e.role === 'predator' && e.surf === 'wall' && sameSurface(e, other); ai.gy = other.feet.y;

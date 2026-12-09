@@ -1,7 +1,8 @@
 // Vitest: the win-rate simulation (src/sim/sim.ts) and the match rules it plays (src/game/match.ts).
 import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
-import { cpuThink, newMatch, sightOf, type Tune } from '../../src/game/match';
+import { cpuThink, newMatch, sightOf, stepMatch, type Tune } from '../../src/game/match';
+import { los, makeWorld, solid } from '../../src/game/world';
 import { CSV_HEAD, csvRows, markdownTable, runMatch, seeds, summarize, withKnob, type MatchResult } from '../../src/sim/sim';
 
 /** The shipped tuning values, from data/config.json. */
@@ -50,6 +51,52 @@ describe('what the CPU food knows', () => {
     // Assert: now it knows where it saw it
     expect(food.ai.mem).toBe(true);
     expect(food.ai.memX).toBe(predator.feet.x);
+  });
+});
+
+describe('what the CPU predator does', () => {
+  it('goes round a pillar to a food on its far wall, not into the pillar', () => {
+    // Arrange: an open map (every corridor open), the predator in the middle of a corridor and the
+    // food on the far face of the pillar beside it, close enough that it would kick up to it
+    const t = shipped(), m = newMatch({ tune: t, seed: 1, role: 'food', difficulty: 'mid', bothCpu: true });
+    m.world = makeWorld({ cellSize: t.cell_size, corridorWidth: t.corridor_width, ceilingHeight: t.ceiling_height });
+    const { predator, food } = m.state, w = m.world, mid = w.cw / 2, z = w.cell - mid; // halfway along the stretch beside the pillar
+    predator.feet.set(mid, 0, z); predator.surf = 'floor'; predator.n.set(0, 1, 0);
+    food.feet.set(w.cell, t.wall_run_height, z); food.surf = 'wall'; food.n.set(1, 0, 0); // the pillar's far face
+    expect(solid(w, (mid + w.cell) / 2, z)).toBe(true); // the pillar is between them
+    predator.ai.timer = 0;
+    // Act
+    cpuThink(m, predator, food, 1 / 60);
+    // Assert: the way it heads is open in a straight line
+    expect(los(w, predator.feet.x, predator.feet.z, predator.ai.gx, predator.ai.gz)).toBe(true);
+  });
+});
+
+describe('the CPU food on a wall', () => {
+  /** An open map that stays open, the food halfway up a pillar's face and the predator below it on the same face. */
+  function onAWall(exit: number) {
+    const t = { ...shipped(), merge_chance: 0, cpu_mid_tp: 1, cpu_wall_exit_distance: exit };
+    const m = newMatch({ tune: t, seed: 1, role: 'predator', difficulty: 'mid', bothCpu: true });
+    m.world = makeWorld({ cellSize: t.cell_size, corridorWidth: t.corridor_width, ceilingHeight: t.ceiling_height });
+    const { predator, food } = m.state, w = m.world, z = w.cell - w.cw / 2;
+    food.feet.set(w.cell, t.wall_run_height, z); food.surf = 'wall'; food.n.set(1, 0, 0);
+    predator.feet.set(w.cell, t.wall_run_height - 0.5, z - 3); predator.surf = 'wall'; predator.n.set(1, 0, 0);
+    m.state.phase = 'run';
+    return { m, food, predator };
+  }
+  /** Steps the match with only the food thinking (the predator stands still): the surface the food is on at the end, or as soon as it leaves the wall. */
+  function leavesWall(exit: number, steps: number): string {
+    const { m, food, predator } = onAWall(exit);
+    for (let i = 0; i < steps && food.surf === 'wall'; i++) stepMatch(m, 1 / 60, () => cpuThink(m, food, predator, 1 / 60));
+    return food.surf;
+  }
+
+  it('gets off a wall the predator is chasing it on, by the surface away from the predator', () => {
+    expect(leavesWall(config.cpu_wall_exit_distance.value, 120)).toBe('ceil'); // the predator is below it
+  });
+
+  it('stays on the wall when cpu_wall_exit_distance is 0, as it did before', () => {
+    expect(leavesWall(0, 120)).toBe('wall');
   });
 });
 

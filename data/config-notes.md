@@ -80,6 +80,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cpu_easy_tp`: 순간이동을 쓸 만할 때 실제로 쓰는 확률
 - `cpu_easy_mistake`: 갈림길에서 엉뚱한 길을 고르는 확률
 - `cpu_dodge_distance`: m, CPU 푸드가 순간이동으로 피하기 시작하는 거리
+- `cpu_wall_exit_distance`: m, CPU 푸드가 벽 위에 있고 프레데터도 벽 위에서 이만큼 가까이 오면, 벽 아래로 내려가 바닥으로 순간이동해 빠져나간다 (0이면 안 함). 난이도별로 그렇게 판단하는 확률은 cpu_*_tp
 - `cpu_path_reach`: m, CPU가 복도를 따라 길을 찾는 최대 거리. 상대가 이보다 멀면 그 방향으로 곧장 간다
 
 ---- 승률 시뮬레이션 (data/sim_settings.json, `npm run sim`) ----
