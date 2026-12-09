@@ -16,3 +16,17 @@
   tool: "esbuild 0.28.2, one plain script for play from a file"
   date: 2026-12-09
   ships: true
+- path: assets/textures/wallpaper.jpg
+  origin: cc0
+  source: {vendor: ambientCG, product: "Wallpaper 002 B (Wallpaper002B_1K-JPG.zip, the Color map only)", url: "https://ambientcg.com/view?id=Wallpaper002B"}
+  licence: {id: CC0-1.0}
+  tool: "macOS sips: the 1024 px Color map cut to 512 px, JPEG quality 82; recoloured and patterned in the game's code"
+  date: 2026-12-09
+  ships: true
+- path: assets/textures/carpet.jpg
+  origin: cc0
+  source: {vendor: ambientCG, product: "Fabric 028 (Fabric028_1K-JPG.zip, the Color map only)", url: "https://ambientcg.com/view?id=Fabric028"}
+  licence: {id: CC0-1.0}
+  tool: "macOS sips: the 1024 px Color map cut to 512 px, JPEG quality 82; recoloured and stained in the game's code"
+  date: 2026-12-09
+  ships: true

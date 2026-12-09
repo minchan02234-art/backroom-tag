@@ -84,40 +84,148 @@ function canvasTex(w: number, h: number, paint: Paint, rx?: number, ry?: number)
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = CHEAP ? 1 : 4;
   return t;
 }
-const texWall = canvasTex(256, 512, (g, w, h) => { // 1.5 m wide, full wall height
-  g.fillStyle = '#c9b25a'; g.fillRect(0, 0, w, h);
-  for (let x = 0; x < w; x += 32) { // wallpaper stripes
-    g.fillStyle = 'rgba(120,98,30,0.16)'; g.fillRect(x, 0, 14, h);
-    g.fillStyle = 'rgba(255,240,170,0.10)'; g.fillRect(x + 14, 0, 2, h);
+// The wallpaper and the carpet: photographed CC0 textures (assets/textures/, from ambientCG; see
+// assets/provenance.yaml), each recoloured to the faded yellow the lamps are tuned for and drawn
+// over with the wallpaper's stripes and the carpet's damp stains. Each canvas is painted first
+// without its photo, and again when the photo has loaded (it is inlined in the build: no network).
+const WALL_W = 512, WALL_H = 1024, FLOOR_N = 512;
+/** Brightness 0..1 of each pixel of a photo, and their mean. */
+function lumaOf(g: CanvasRenderingContext2D, w: number, h: number): { px: ImageData; mean: number } {
+  const px = g.getImageData(0, 0, w, h), d = px.data;
+  let sum = 0;
+  for (let k = 0; k < d.length; k += 4) sum += (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / 255;
+  return { px, mean: sum / (d.length / 4) };
+}
+/** Repaints each pixel as tint x (lo + span x its brightness against the mean). */
+function recolour(g: CanvasRenderingContext2D, w: number, h: number, tint: [number, number, number], lo: number, span: number): void {
+  const { px, mean } = lumaOf(g, w, h), d = px.data;
+  for (let k = 0; k < d.length; k += 4) {
+    const v = (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / 255 / Math.max(0.05, mean);
+    const f = lo + span * v;
+    d[k] = Math.min(255, tint[0] * f); d[k + 1] = Math.min(255, tint[1] * f); d[k + 2] = Math.min(255, tint[2] * f);
   }
-  g.strokeStyle = 'rgba(110,90,28,0.28)'; g.lineWidth = 2; // small chevrons
-  for (let y = 10; y < h; y += 28) for (let x = 0; x < w; x += 32) {
-    g.beginPath(); g.moveTo(x + 18, y + 8); g.lineTo(x + 24, y); g.lineTo(x + 30, y + 8); g.stroke();
+  g.putImageData(px, 0, 0);
+}
+/** Soft blotches that wrap at the edges, so the tile repeats without a seam. */
+function blotches(g: CanvasRenderingContext2D, w: number, h: number, n: number, seed: number, rMin: number, rMax: number, rgb: string, alpha: number): void {
+  for (let i = 0; i < n; i++) {
+    const x = hash(seed + i * 3.7) * w, y = hash(seed + i * 9.1) * h, r = rMin + hash(seed + i * 1.3) * (rMax - rMin);
+    const a = alpha * (0.5 + hash(seed + i * 5.9) * 0.5);
+    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+      const cx = x + ox, cy = y + oy;
+      if (cx + r < 0 || cx - r > w || cy + r < 0 || cy - r > h) continue;
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+      gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
   }
-  for (let i = 0; i < 2600; i++) { // age speckle
+}
+/** The wall: 1.5 m wide, the full wall height; the photo is 1.5 m square, twice up the wall. */
+function paintWall(g: CanvasRenderingContext2D, w: number, h: number, photo?: HTMLImageElement): void {
+  if (photo) {
+    g.drawImage(photo, 0, 0, w, w); g.drawImage(photo, 0, w, w, w);
+    recolour(g, w, h, [240, 204, 10], 0.42, 0.6); // woodchip and its mould stains, yellowed
+  } else { g.fillStyle = '#dcc01e'; g.fillRect(0, 0, w, h); }
+  const u = w / 256; // the pattern was drawn for a 256-wide wall
+  for (let x = 0; x < w; x += 32 * u) { // wallpaper stripes
+    g.fillStyle = 'rgba(120,98,30,0.16)'; g.fillRect(x, 0, 14 * u, h);
+    g.fillStyle = 'rgba(255,240,170,0.10)'; g.fillRect(x + 14 * u, 0, 2 * u, h);
+  }
+  g.strokeStyle = 'rgba(110,90,28,0.26)'; g.lineWidth = 2 * u; // small chevrons
+  for (let y = 10 * u; y < h; y += 28 * u) for (let x = 0; x < w; x += 32 * u) {
+    g.beginPath(); g.moveTo(x + 18 * u, y + 8 * u); g.lineTo(x + 24 * u, y); g.lineTo(x + 30 * u, y + 8 * u); g.stroke();
+  }
+  if (!photo) for (let i = 0; i < 2600; i++) { // age speckle, where there is no photo to carry it
     g.fillStyle = `rgba(${hash(i) > 0.5 ? '70,55,10' : '255,245,190'},${0.04 + hash(i + 9) * 0.06})`;
-    g.fillRect(hash(i * 3.1) * w, hash(i * 7.7) * h, 2, 2);
+    g.fillRect(hash(i * 3.1) * w, hash(i * 7.7) * h, 2 * u, 2 * u);
+  }
+  // water marks that run down from the ceiling and creep up from the floor
+  for (let i = 0; i < 3; i++) {
+    const x = hash(41 + i * 7.3) * w, ww = (40 + hash(43 + i) * 70) * u, len = (0.15 + hash(47 + i * 2.1) * 0.25) * h;
+    const run = g.createLinearGradient(0, 0, 0, len);
+    run.addColorStop(0, 'rgba(95,72,18,0.18)'); run.addColorStop(1, 'rgba(95,72,18,0)');
+    g.fillStyle = run; g.fillRect(x - ww / 2, 0, ww, len);
   }
   const top = g.createLinearGradient(0, 0, 0, h);
   top.addColorStop(0, 'rgba(60,45,5,0.20)'); top.addColorStop(0.25, 'rgba(0,0,0,0)');
-  top.addColorStop(0.8, 'rgba(0,0,0,0)'); top.addColorStop(1, 'rgba(60,45,5,0.32)');
+  top.addColorStop(0.8, 'rgba(0,0,0,0)'); top.addColorStop(1, 'rgba(60,45,5,0.34)');
   g.fillStyle = top; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#6d5c26'; g.fillRect(0, h - 18, w, 18); // skirting board
-  g.fillStyle = '#8a7636'; g.fillRect(0, h - 18, w, 3);
-});
-const texFloor = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#a8975a'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 9000; i++) {
-    const v = hash(i * 1.7);
-    g.fillStyle = v > 0.5 ? `rgba(70,58,24,${0.10 + hash(i) * 0.14})` : `rgba(220,205,140,${0.06 + hash(i) * 0.10})`;
-    g.fillRect(hash(i * 5.3) * w, hash(i * 2.9) * h, 2, 2);
+  g.fillStyle = '#6d5c26'; g.fillRect(0, h - 18 * u, w, 18 * u); // skirting board
+  g.fillStyle = '#8a7636'; g.fillRect(0, h - 18 * u, w, 3 * u);
+}
+/** The carpet: one tile is 2 m square. */
+function paintFloor(g: CanvasRenderingContext2D, w: number, h: number, photo?: HTMLImageElement): void {
+  if (photo) {
+    g.drawImage(photo, 0, 0, w, h);
+    recolour(g, w, h, [176, 156, 92], 0.3, 0.72); // the worn pile, in the old beige
+  } else {
+    g.fillStyle = '#a8975a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) {
+      const v = hash(i * 1.7);
+      g.fillStyle = v > 0.5 ? `rgba(70,58,24,${0.10 + hash(i) * 0.14})` : `rgba(220,205,140,${0.06 + hash(i) * 0.10})`;
+      g.fillRect(hash(i * 5.3) * w, hash(i * 2.9) * h, 2, 2);
+    }
   }
-});
-const texCeil = canvasTex(256, 256, (g, w, h) => { // 2 x 2 tiles of 0.6 m
-  g.fillStyle = '#cfc692'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(90,80,40,${0.05 + hash(i) * 0.08})`; g.fillRect(hash(i * 3.3) * w, hash(i * 6.1) * h, 2, 2); }
-  g.strokeStyle = '#8f8452'; g.lineWidth = 4;
-  for (let k = 0; k <= 2; k++) { g.beginPath(); g.moveTo(k * 128, 0); g.lineTo(k * 128, h); g.moveTo(0, k * 128); g.lineTo(w, k * 128); g.stroke(); }
+  blotches(g, w, h, 7, 11, w * 0.08, w * 0.22, '62,50,18', 0.28); // damp patches, soaked darker
+  blotches(g, w, h, 12, 29, w * 0.02, w * 0.06, '48,36,12', 0.32); // small stains
+  blotches(g, w, h, 4, 53, w * 0.1, w * 0.2, '235,215,150', 0.08); // dried, faded spots
+}
+const texWall = canvasTex(WALL_W, WALL_H, (g, w, h) => paintWall(g, w, h));
+const texFloor = canvasTex(FLOOR_N, FLOOR_N, (g, w, h) => paintFloor(g, w, h));
+/** Paints a texture again over its photo, once the photo has loaded. */
+function withPhoto(tex: THREE.CanvasTexture, url: string, paint: (g: CanvasRenderingContext2D, w: number, h: number, photo: HTMLImageElement) => void): void {
+  const img = new Image();
+  img.onload = () => {
+    const c = tex.image as HTMLCanvasElement;
+    paint(c.getContext('2d', { willReadFrequently: true })!, c.width, c.height, img); tex.needsUpdate = true;
+  };
+  img.src = url;
+}
+withPhoto(texWall, new URL('../assets/textures/wallpaper.jpg', import.meta.url).href, paintWall);
+withPhoto(texFloor, new URL('../assets/textures/carpet.jpg', import.meta.url).href, paintFloor);
+// The ceiling: mineral-fibre ("tex") tiles, 0.6 m, in a T-bar grid. Each tile has its own shade,
+// a fine grain, pinholes and short worm-like fissures, and one in four carries an old water ring.
+const texCeil = canvasTex(512, 512, (g, w, h) => { // 2 x 2 tiles of 0.6 m
+  const T = w / 2, edge = 7;
+  for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
+    const x0 = tx * T, y0 = ty * T, k = tx + ty * 2, shade = hash(k * 17.3) * 14 - 7;
+    g.fillStyle = `rgb(${211 + shade},${201 + shade},${150 + shade})`; g.fillRect(x0, y0, T, T);
+    for (let i = 0; i < 4200; i++) { // grain
+      const n = k * 10000 + i;
+      g.fillStyle = hash(n * 1.9) > 0.5 ? `rgba(120,108,62,${0.05 + hash(n) * 0.08})` : `rgba(245,238,200,${0.05 + hash(n) * 0.08})`;
+      g.fillRect(x0 + hash(n * 3.3) * T, y0 + hash(n * 6.1) * T, 1.5, 1.5);
+    }
+    const inX = (n: number): number => x0 + edge + hash(n) * (T - edge * 2), inY = (n: number): number => y0 + edge + hash(n) * (T - edge * 2);
+    for (let i = 0; i < 380; i++) { // pinholes
+      const n = k * 5000 + i, r = 0.7 + hash(n * 2.3) * 1.1;
+      g.fillStyle = `rgba(78,66,30,${0.35 + hash(n * 4.1) * 0.3})`;
+      g.beginPath(); g.arc(inX(n * 5.7), inY(n * 8.9), r, 0, Math.PI * 2); g.fill();
+    }
+    g.lineCap = 'round';
+    for (let i = 0; i < 55; i++) { // fissures: short wandering strokes
+      const n = k * 3000 + i;
+      let x = inX(n * 7.1), y = inY(n * 3.9), a = hash(n * 1.1) * Math.PI * 2;
+      g.strokeStyle = `rgba(92,80,38,${0.3 + hash(n * 6.6) * 0.25})`; g.lineWidth = 1 + hash(n * 2.7) * 1.2;
+      g.beginPath(); g.moveTo(x, y);
+      const steps = 3 + Math.floor(hash(n * 9.3) * 4);
+      for (let j = 0; j < steps; j++) {
+        a += (hash(n * 13 + j) - 0.5) * 1.6; x += Math.cos(a) * 3.2; y += Math.sin(a) * 3.2;
+        g.lineTo(Math.max(x0 + edge, Math.min(x0 + T - edge, x)), Math.max(y0 + edge, Math.min(y0 + T - edge, y)));
+      }
+      g.stroke();
+    }
+    if (hash(k * 31.7) < 0.25) { // an old leak: a brown ring with a paler middle
+      const cx = x0 + T * (0.3 + hash(k * 5.1) * 0.4), cy = y0 + T * (0.3 + hash(k * 7.9) * 0.4), r = T * (0.18 + hash(k * 2.2) * 0.12);
+      const gr = g.createRadialGradient(cx, cy, r * 0.5, cx, cy, r);
+      gr.addColorStop(0, 'rgba(150,120,50,0.10)'); gr.addColorStop(0.85, 'rgba(120,88,30,0.30)'); gr.addColorStop(1, 'rgba(120,88,30,0)');
+      g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    // the tile's bevel: lit on one side, in shadow on the other
+    g.fillStyle = 'rgba(255,250,220,0.25)'; g.fillRect(x0 + 4, y0 + 4, T - 8, 2); g.fillRect(x0 + 4, y0 + 4, 2, T - 8);
+    g.fillStyle = 'rgba(70,60,25,0.22)'; g.fillRect(x0 + 4, y0 + T - 6, T - 8, 2); g.fillRect(x0 + T - 6, y0 + 4, 2, T - 8);
+  }
+  g.strokeStyle = '#8f8452'; g.lineWidth = 8; // the T-bar grid (each edge line is half here, half on the next tile)
+  for (let k = 0; k <= 2; k++) { g.beginPath(); g.moveTo(k * T, 0); g.lineTo(k * T, h); g.moveTo(0, k * T); g.lineTo(w, k * T); g.stroke(); }
 });
 const texLight = canvasTex(128, 64, (g, w, h) => { // a panel of four fluorescent tubes
   g.fillStyle = '#55502f'; g.fillRect(0, 0, w, h);
