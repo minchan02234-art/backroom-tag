@@ -41,6 +41,13 @@
     background: #3a331a; border: 0.35vh solid #7d6f33; border-radius: 1vh; padding: 1.1vh 3vh; }
   button.sel { background: #f1dc7a; color: #2a2408; border-color: #f1dc7a; }
   button.go { background: #d42a22; border-color: #d42a22; font-size: 3.6vh; padding: 1.4vh 5vh; margin-top: 2vh; }
+  .menu { display: flex; flex-direction: column; align-items: center; margin-top: 2.4vh; }
+  .menu .cap { font-size: 2.4vh; font-weight: 700; color: #b9b08a; letter-spacing: 0.1em; }
+  .menu .row { margin: 1vh 0 0; }
+  .menu.focus .cap { color: #f1dc7a; }
+  .menu.focus .cap::before { content: '▶ '; }
+  .menu:not(.focus) button.sel { opacity: 0.75; }
+  #plays button.sel { background: #d42a22; border-color: #d42a22; color: #f6f3e6; }
   .keys { margin-top: 2.5vh; display: grid; grid-template-columns: auto auto; gap: 0.8vh 2.4vh;
     text-align: left; font-size: 2.6vh; }
   .keys span:nth-child(odd) { color: #f1dc7a; font-weight: 700; text-align: right; }
@@ -64,13 +71,23 @@
 <div id="title" class="layer screen">
   <h1>백룸 태그</h1>
   <p>바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 술래잡기</p>
-  <p class="dim">역할은 시작할 때 무작위로 정해집니다 · 상대는 CPU</p>
-  <div class="row" id="diffs">
-    <button data-diff="easy">쉬움</button>
-    <button data-diff="mid">중간</button>
-    <button data-diff="hard">어려움</button>
+  <div class="menu" id="diffRow">
+    <span class="cap">CPU 난이도</span>
+    <div class="row" id="diffs">
+      <button data-diff="easy">쉬움</button>
+      <button data-diff="mid">중간</button>
+      <button data-diff="hard">어려움</button>
+    </div>
   </div>
-  <p class="dim">CPU 난이도: ← → 로 고르기</p>
+  <div class="menu" id="playRow">
+    <span class="cap">플레이</span>
+    <div class="row" id="plays">
+      <button data-play="predator">프레데터로 플레이</button>
+      <button data-play="food">푸드로 플레이</button>
+      <button data-play="random">랜덤으로 플레이</button>
+    </div>
+  </div>
+  <p class="dim">↑ ↓ 로 줄 고르기 · ← → 로 고르기 · Enter 로 시작 · 상대는 CPU</p>
   <div class="keys">
     <span>W A S D / 방향키</span><span>이동</span>
     <span>스페이스</span><span>벽 가까이에서 누르면 그 벽으로 순간이동 · 복도 한가운데서는 안 됨</span>
@@ -79,7 +96,6 @@
     <span>게임패드</span><span>왼쪽 스틱으로 이동, A 버튼으로 순간이동</span>
     <span>Esc / P</span><span>일시 정지 · 로비로 돌아가기</span>
   </div>
-  <button class="go" id="startBtn">Enter 로 시작</button>
 </div>
 
 <div id="intro" class="layer screen">

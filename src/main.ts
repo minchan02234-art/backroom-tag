@@ -332,6 +332,13 @@ function readHuman(e: Runner): void {
 const isDiff = (v: string | null): v is Diff => v === 'easy' || v === 'mid' || v === 'hard';
 const askedDiff = params.get('diff');
 let scene: SceneName = 'title', state: State, difficulty: Diff = isDiff(askedDiff) ? askedDiff : 'mid';
+/** How the lobby starts a match: as the predator, as the food, or with the role drawn at random. */
+type PlayAs = Role | 'random';
+const PLAYS: PlayAs[] = ['predator', 'food', 'random'];
+const isPlay = (v: string | null | undefined): v is PlayAs => v === 'predator' || v === 'food' || v === 'random';
+let playAs: PlayAs = 'random';
+/** The lobby's row the keys move in: 0 the CPU level, 1 the way to play. */
+let menuRow = 0;
 const cam = { yaw: 0, yawVel: 0, prevYaw: 0, focus: new V3(), prevFocus: new V3(), shake: 0, t: 0, dist: 0, prevDist: 0 };
 // Where the view looks: at the body, or out in the corridor beside a body on a wall.
 function lookX(e: Runner): number { return e.surf === 'wall' ? e.feet.x + e.n.x * tune.cam_wall_out : e.feet.x; }
@@ -347,7 +354,7 @@ function reset(): void {
   actors.clear();
   M.newMatch<Runner>({ // its placed hook sets match_, state and world
     tune, seed: Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1,
-    role: forced === 'predator' || forced === 'food' ? forced : null, difficulty, events, hooks,
+    role: forced === 'predator' || forced === 'food' ? forced : playAs === 'random' ? null : playAs, difficulty, events, hooks,
   });
   if (scene === 'figures' || params.get('scene') === 'figures') { // side by side, facing the viewer
     const x = nodeX(HOME), z = nodeZ(HOME);
@@ -414,9 +421,11 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
   title: {
     update(dt: number) {
       state.t += dt;
-      const order: Diff[] = ['easy', 'mid', 'hard'], i = order.indexOf(difficulty);
-      if (pressed('ArrowLeft') || pressed('KeyA')) difficulty = order[Math.max(0, i - 1)];
-      if (pressed('ArrowRight') || pressed('KeyD')) difficulty = order[Math.min(2, i + 1)];
+      if (pressed('ArrowUp') || pressed('KeyW')) menuRow = 0;
+      if (pressed('ArrowDown') || pressed('KeyS')) menuRow = 1;
+      const step = (pressed('ArrowRight') || pressed('KeyD') ? 1 : 0) - (pressed('ArrowLeft') || pressed('KeyA') ? 1 : 0);
+      if (step && menuRow === 0) { const order: Diff[] = ['easy', 'mid', 'hard']; difficulty = order[Math.max(0, Math.min(2, order.indexOf(difficulty) + step))]; }
+      if (step && menuRow === 1) playAs = PLAYS[Math.max(0, Math.min(2, PLAYS.indexOf(playAs) + step))];
       if (pressed('Enter') || pressed('Space') || padAEdge) startMatch();
     },
     draw() { // a slow look around a crossing
@@ -485,7 +494,7 @@ function drawActors(alpha: number, still: number): void {
 }
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
-const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', flash: -1 };
+const ui = { scene: '', clock: '', lives: -1, phase: '', diff: '', play: '', row: -1, flash: -1 };
 function drawUI(): void {
   if (ui.scene !== scene || ui.phase !== state.phase) {
     ui.scene = scene; ui.phase = state.phase;
@@ -521,11 +530,18 @@ function drawUI(): void {
     ui.diff = difficulty;
     document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.classList.toggle('sel', b.dataset.diff === difficulty));
   }
+  if (ui.play !== playAs || ui.row !== menuRow) {
+    ui.play = playAs; ui.row = menuRow;
+    document.querySelectorAll<HTMLButtonElement>('#plays button').forEach(b => b.classList.toggle('sel', b.dataset.play === playAs));
+    $('diffRow').classList.toggle('focus', menuRow === 0); $('playRow').classList.toggle('focus', menuRow === 1);
+  }
   const fl = scene === 'play' && state.phase === 'caught' ? Math.round(Math.min(1, state.phaseT / Math.max(0.01, tune.catch_pause) + 0.25) * 20) : 0;
   if (ui.flash !== fl) { ui.flash = fl; $('flash').style.opacity = String(fl / 20 * 0.8); }
 }
-document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => { if (isDiff(b.dataset.diff ?? null)) difficulty = b.dataset.diff as Diff; b.blur(); }));
-$('startBtn').addEventListener('click', () => { if (scene === 'title') startMatch(); });
+document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => { if (isDiff(b.dataset.diff ?? null)) { difficulty = b.dataset.diff as Diff; menuRow = 0; } b.blur(); }));
+document.querySelectorAll<HTMLButtonElement>('#plays button').forEach(b => b.addEventListener('click', () => {
+  if (scene === 'title' && isPlay(b.dataset.play)) { playAs = b.dataset.play; menuRow = 1; b.blur(); startMatch(); }
+}));
 $('againBtn').addEventListener('click', () => { if (scene === 'results') startMatch(); });
 $('resumeBtn').addEventListener('click', e => { if (scene === 'pause') scene = 'play'; (e.currentTarget as HTMLElement).blur(); });
 $('quitBtn').addEventListener('click', e => { if (scene === 'pause') { reset(); scene = 'title'; } (e.currentTarget as HTMLElement).blur(); });
