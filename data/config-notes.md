@@ -125,7 +125,8 @@ holds no comments. The values themselves are in `data/config.json`.
 - `watch_despawn_distance`: m, 도둑과 이보다 멀어진 시계는 사라지고 바로 새 시계가 생긴다
 - `watch_spawn_min`, `watch_spawn_max`: m, 도둑이 달리는 방향 앞쪽으로 복도를 따라 이 거리 사이의 무작위 위치에 생긴다
 - `watch_chance_floor`, `watch_chance_wall_left`, `watch_chance_wall_right`, `watch_chance_ceiling`: 면마다 생길 확률의 비중(네 값이 같으면 균등, 0이면 그 면에는 안 생김). 왼쪽·오른쪽은 도둑이 달려가는 방향 기준
-- 고른 값의 근거: `watch_interval` 10, `watch_min_gap` 12, `watch_max` 4는 간격(4·6·8·10) × 거리(5·8·12) × 개수(2·3·4) 조합을 난이도별 50판씩 돌린 표(production/sim/watch-grid-20261212-093440.md)에서 목표(한 판 평균 12~13개, 실제 경기 3분 안팎)에 가장 가까웠던 조합이다. 200판 재실행은 production/sim/sim-20261212-100810.md(쉬움), -100906.md(중간), -101028.md(어려움)
+- 고른 값의 근거: `watch_min_gap` 12, `watch_max` 4는 간격(4·6·8·10) × 거리(5·8·12) × 개수(2·3·4) 조합을 난이도별 50판씩 돌린 표(production/sim/watch-grid-20261212-093440.md)에서 가장 나았던 값이다. 그 격자의 간격(최대 10초)으로는 경기가 너무 짧아서(중간 2:01, 어려움 2:18) `watch_interval`은 따로 늘렸다
+- 지금의 기준: 도둑이 이긴 판만 따져 평균 2:30~3:30, 그리고 3:30 이후에 경찰?이 이기는 판이 없을 것. `watch_interval` 15는 개발자가 고른 값이다(18에서 조금 더 자주 나오게). 같은 난이도끼리 200판씩 돌린 결과: 도둑 승리 판 평균은 쉬움 3:00, 중간 3:00, 어려움 3:01, 경찰? 승리 판은 가장 긴 것이 3:00(쉬움)이고 3:30 이후는 0판 (production/sim/sim-20261212-114929.md 쉬움, -115028.md 중간, -122916.md 어려움). 간격을 늘리면 먹는 시계 수가 줄고 경기가 길어진다
 - `watch_terrain_guard`: m, 시계 둘레 이 거리 안의 복도는 지형을 새로 만드는 대상에서 뺀다
 - `watch_touch`: m, 먹히는 범위. 도둑 몸(반지름)에 이만큼을 더한 거리 안에 시계가 들어오면 먹는다 (같은 면일 때만)
 - `watch_hover`: m, 시계가 면에서 떠 있는 높이

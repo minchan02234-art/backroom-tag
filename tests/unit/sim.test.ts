@@ -169,6 +169,12 @@ describe('the tables', () => {
     expect(s.crossedShare).toBe(0.5);
     expect(s.inRangeRate).toBe(0.5);
     expect(s.miss).toBeCloseTo(4.5 / 12.5 + 45 / 180 + 0.5, 9);
+    // the thief's wins on their own, and a police? win at or past the limit (150 s here: none; 100 s: the 120 s one)
+    expect(s.foodWins).toBe(2); expect(s.foodAvgLength).toBe(180); expect(s.foodMinLength).toBe(180); expect(s.foodMaxLength).toBe(180);
+    expect(s.predatorMaxLength).toBe(120);
+    expect(s.lateCatches).toBe(0);
+    expect(watchSummary(results, { ...goal, within: 100 }).lateCatches).toBe(1);
+    expect(watchSummary(results.filter(r => r.winner === 'predator'), goal).foodAvgLength).toBeNull();
   });
 
   it('the watch table has a header and one row per batch, in Markdown and in CSV', () => {

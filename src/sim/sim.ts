@@ -166,6 +166,13 @@ export interface WatchSummary {
   crossedShare: number;
   /** The share of matches with eaten_min to eaten_max watches eaten. */
   inRangeRate: number;
+  /** Matches the thief won, and how long they really ran: the average, the shortest and the longest; null with none. */
+  foodWins: number;
+  foodAvgLength: number | null; foodMinLength: number | null; foodMaxLength: number | null;
+  /** The longest match the police? won; null with none. */
+  predatorMaxLength: number | null;
+  /** Matches the police? won after goal.within seconds or more of play: the late catches the values should not allow. */
+  lateCatches: number;
   /** How far from the goal, 0 the goal itself: see watchSummary. */
   miss: number;
 }
@@ -181,6 +188,7 @@ export function watchSummary(rs: MatchResult[], goal: WatchGoal): WatchSummary {
   const pw = rs.filter(r => r.winner === 'predator').length;
   const inRange = rs.filter(r => r.eaten >= goal.eaten_min && r.eaten <= goal.eaten_max).length;
   const inRangeRate = n ? inRange / n : 0;
+  const fl = rs.filter(r => r.winner === 'food').map(r => r.length), pl = rs.filter(r => r.winner === 'predator').map(r => r.length);
   return {
     runs: n, avgEaten, minEaten: n ? Math.min(...rs.map(r => r.eaten)) : 0, maxEaten: n ? Math.max(...rs.map(r => r.eaten)) : 0,
     avgLength, maxLength: n ? Math.max(...rs.map(r => r.length)) : 0,
@@ -189,13 +197,16 @@ export function watchSummary(rs: MatchResult[], goal: WatchGoal): WatchSummary {
     eatenShare: made ? eaten / made : 0, lostShare: made ? sum(r => r.lost) / made : 0,
     caughtGoing: sum(r => r.caughtGoing), crossedShare: eaten ? sum(r => r.crossed) / eaten : 0,
     inRangeRate,
+    foodWins: fl.length, foodAvgLength: fl.length ? fl.reduce((a, b) => a + b, 0) / fl.length : null,
+    foodMinLength: fl.length ? Math.min(...fl) : null, foodMaxLength: fl.length ? Math.max(...fl) : null,
+    predatorMaxLength: pl.length ? Math.max(...pl) : null, lateCatches: pl.filter(v => v >= goal.within).length,
     miss: Math.abs(avgEaten - goal.eaten_avg) / goal.eaten_avg + Math.abs(avgLength - goal.length_avg) / goal.length_avg + (1 - inRangeRate),
   };
 }
 
-const mmss = (v: number): string => { const s = Math.round(v); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const mmss = (v: number | null): string => { if (v === null) return '-'; const s = Math.round(v); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 /** The watch table's columns, after the ones that name the row. */
-const WATCH_HEAD = ['판 수', '먹은 시계 평균', '최소', '최대', '경기 시간 평균', '가장 긴 경기', '3:30 안에 끝난 판', '경찰? 승률', '도둑 승률', '생긴 시계 중 먹은 비율', '멀어져 사라진 비율', '먹으러 가다 잡힌 횟수', '면을 옮겨 먹은 비율', '10~18개인 판', '목표와의 거리'];
+const WATCH_HEAD = ['판 수', '먹은 시계 평균', '최소', '최대', '경기 시간 평균', '가장 긴 경기', '3:30 안에 끝난 판', '경찰? 승률', '도둑 승률', '생긴 시계 중 먹은 비율', '멀어져 사라진 비율', '먹으러 가다 잡힌 횟수', '면을 옮겨 먹은 비율', '10~18개인 판', '목표와의 거리', '도둑이 이긴 판', '도둑 승리 판 평균 시간', '도둑 승리 판 최단', '도둑 승리 판 최장', '경찰? 승리 판 최장', '3:30 이후 경찰? 승리'];
 /** One row of the watch table: what names it (a level, the values turned) and what its batch came to. */
 export interface WatchRow { labels: string[]; summary: WatchSummary }
 
@@ -203,17 +214,18 @@ export interface WatchRow { labels: string[]; summary: WatchSummary }
 export function watchTable(rows: WatchRow[], names: string[]): string {
   const line = (c: string[]): string => '| ' + c.join(' | ') + ' |', head = [...names, ...WATCH_HEAD];
   const cellsOf = (s: WatchSummary): string[] => [String(s.runs), s.avgEaten.toFixed(1), String(s.minEaten), String(s.maxEaten), mmss(s.avgLength), mmss(s.maxLength),
-    pct(s.withinRate), pct(s.predatorRate), pct(s.foodRate), pct(s.eatenShare), pct(s.lostShare), String(s.caughtGoing), pct(s.crossedShare), pct(s.inRangeRate), s.miss.toFixed(2)];
+    pct(s.withinRate), pct(s.predatorRate), pct(s.foodRate), pct(s.eatenShare), pct(s.lostShare), String(s.caughtGoing), pct(s.crossedShare), pct(s.inRangeRate), s.miss.toFixed(2),
+    String(s.foodWins), mmss(s.foodAvgLength), mmss(s.foodMinLength), mmss(s.foodMaxLength), mmss(s.predatorMaxLength), String(s.lateCatches)];
   return [line(head), line(head.map(() => '---')), ...rows.map(r => line([...r.labels, ...cellsOf(r.summary)]))].join('\n');
 }
 
 /** The header watchCsv's rows go under, after the columns that name the row. */
-export const WATCH_CSV_HEAD = 'runs,avg_eaten,min_eaten,max_eaten,avg_length,max_length,within_rate,predator_rate,food_rate,eaten_share,lost_share,caught_going,crossed_share,in_range_rate,miss';
+export const WATCH_CSV_HEAD = 'runs,avg_eaten,min_eaten,max_eaten,avg_length,max_length,within_rate,predator_rate,food_rate,eaten_share,lost_share,caught_going,crossed_share,in_range_rate,miss,food_wins,food_avg_length,food_min_length,food_max_length,predator_max_length,late_catches';
 /** The same rows as CSV, with plain numbers (rates 0 to 1, seconds). */
 export function watchCsv(rows: WatchRow[]): string[] {
-  const num = (v: number): string => String(Math.round(v * 1000) / 1000);
+  const num = (v: number | null): string => v === null ? '' : String(Math.round(v * 1000) / 1000);
   return rows.map(r => {
     const s = r.summary;
-    return [...r.labels, ...[s.runs, s.avgEaten, s.minEaten, s.maxEaten, s.avgLength, s.maxLength, s.withinRate, s.predatorRate, s.foodRate, s.eatenShare, s.lostShare, s.caughtGoing, s.crossedShare, s.inRangeRate, s.miss].map(num)].join(',');
+    return [...r.labels, ...[s.runs, s.avgEaten, s.minEaten, s.maxEaten, s.avgLength, s.maxLength, s.withinRate, s.predatorRate, s.foodRate, s.eatenShare, s.lostShare, s.caughtGoing, s.crossedShare, s.inRangeRate, s.miss, s.foodWins, s.foodAvgLength, s.foodMinLength, s.foodMaxLength, s.predatorMaxLength, s.lateCatches].map(num)].join(',');
   });
 }

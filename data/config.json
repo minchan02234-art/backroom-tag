@@ -3,7 +3,7 @@
   "match_time": { "value": 300, "min": 30, "max": 600, "step": 10 },
   "watch_time_cut": { "value": 10, "min": 0, "max": 60, "step": 1 },
   "watch_first_delay": { "value": 4, "min": 0, "max": 30, "step": 0.5 },
-  "watch_interval": { "value": 10, "min": 1, "max": 30, "step": 0.5 },
+  "watch_interval": { "value": 15, "min": 1, "max": 30, "step": 0.5 },
   "watch_max": { "value": 4, "min": 0, "max": 8, "step": 1 },
   "watch_min_gap": { "value": 12, "min": 0, "max": 30, "step": 0.5 },
   "watch_despawn_distance": { "value": 25, "min": 10, "max": 80, "step": 1 },

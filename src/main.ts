@@ -949,13 +949,17 @@ function drawMap(): void {
     g.fillStyle = them.role === 'food' ? '#ffffff' : '#ff2d22';
     g.beginPath(); g.arc(tx, ty, px * 0.035, 0, Math.PI * 2); g.fill();
   }
-  // the pocket watches: small golden dots, on the thief's map only (at the rim when far)
+  // the pocket watches, on the thief's map only: every one of them, past the thief's sight too
+  // (in the dark part of the map, and at the rim when farther than the map reaches), though the
+  // fog still hides them in the 3D view. A bright dot with a dark ring, so it reads on the lit
+  // corridors and on the black alike.
   if (me.role === 'food') for (const w of state.watches) {
     let [tx, ty] = toMap(w.x, w.z);
-    const k = Math.hypot(tx - R, ty - R), lim = R - px * 0.03;
+    const k = Math.hypot(tx - R, ty - R), lim = R - px * 0.05;
     if (k > lim) { tx = R + (tx - R) * lim / k; ty = R + (ty - R) * lim / k; }
-    g.fillStyle = '#ffcf3a';
-    g.beginPath(); g.arc(tx, ty, px * 0.02, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1a1200'; g.beginPath(); g.arc(tx, ty, px * 0.042, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffc400'; g.beginPath(); g.arc(tx, ty, px * 0.03, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff6c9'; g.beginPath(); g.arc(tx, ty, px * 0.012, 0, Math.PI * 2); g.fill();
   }
   // you: an arrow in the middle, pointing the way you run
   const hx = me.heading.x, hz = me.heading.z, a = Math.atan2(-hx * co + hz * si, hx * si + hz * co), L = px * 0.05;
