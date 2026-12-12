@@ -8,6 +8,7 @@ import type { TuneKey } from '../config';
 import { STEP, approach, flowAfterTeleport, inTeleportBand, makeRng, rad, surfKey, teleportCooldown, type Rng } from './rules';
 import * as W from './world';
 import type { Surf, TeleportPlan, Viewer, World } from './types';
+import { newWatchState, stepWatches, type Watch, type WatchState } from './watch';
 
 /** The two roles. */
 export type Role = 'predator' | 'food';
@@ -26,6 +27,10 @@ export interface AI {
   /** The surface the button should reach, when the CPU has chosen one. */
   want: string | null;
   hint: V3; lastK: number; choice: number; stuck: number; override: number;
+  /** The CPU thief's watch: the id of the one it is going for (-1: none), how long it has been, and the ones it gave up on. */
+  watch: number; watchT: number; skip: number[];
+  /** When (State.t) it last had a watch to go for; -Infinity: never. */
+  wentT: number;
 }
 /**
  * Where a match stands. intro: the role call; count: the 3, 2, 1 before the start; run: in play;
@@ -49,6 +54,12 @@ export interface Runner {
 export interface State<R extends Runner = Runner> {
   t: number; gap: number; on: Surf; phase: Phase; phaseT: number;
   timeLeft: number; lives: number; role: Role; difficulty: Diff; catches: number; winner: '' | Role; gained: string; seed: number;
+  /** Seconds the match clock has really run (a watch cuts timeLeft, never this). */
+  played: number;
+  /** Pocket watches the thief has eaten. */
+  eaten: number;
+  /** The pocket watches out now (src/game/watch.ts). */
+  watches: Watch[];
   predator: R; food: R; player: R; cpu: R;
 }
 /** What the game does beside the rules: drawing and the view. The simulator passes none. */
@@ -65,6 +76,8 @@ export interface Hooks<R extends Runner = Runner> {
   stepped?(e: R): void;
   /** Both runners were put at their starting spots (at the start, and after each catch). */
   placed?(m: Match<R>): void;
+  /** The thief ate a pocket watch; cut seconds came off the clock (0: it was the winning one). */
+  ate?(w: Watch, cut: number): void;
 }
 /** A match: its rules' inputs and everything that changes as it runs. */
 export interface Match<R extends Runner = Runner> {
@@ -73,6 +86,8 @@ export interface Match<R extends Runner = Runner> {
   diffs: Record<Role, Diff>;
   /** Seconds until hidden terrain is made again. */
   shiftT: number;
+  /** The pocket watches' own clock and counts. */
+  watch: WatchState;
 }
 /** How a match is started. */
 export interface MatchOptions<R extends Runner = Runner> {
@@ -107,10 +122,16 @@ export function sightOf(t: Tune, role: Role): number { return t.fog_distance * (
 export function apart(a: Runner, b: Runner): number { return Math.hypot(a.feet.x - b.feet.x, a.feet.z - b.feet.z); }
 
 // ---- The map: made ahead of the runners, and remade where neither can see ----------------
-/** The two runners as the terrain sees them: it changes only out of the sight of both. The view sits cam_distance behind the body, so that is added. */
-function viewers(m: Match): Viewer[] {
+/**
+ * Who the terrain must not change in front of: the two runners (their sight; the view sits
+ * cam_distance behind the body, so that is added) and every pocket watch (watch_terrain_guard round it).
+ */
+export function viewers(m: Match): Viewer[] {
   const t = m.tune;
-  return [m.state.predator, m.state.food].map(e => ({ x: e.feet.x, z: e.feet.z, sight: sightOf(t, e.role) + t.cam_distance + t.terrain_shift_margin }));
+  const v: Viewer[] = [m.state.predator, m.state.food].map(e => ({ x: e.feet.x, z: e.feet.z, sight: sightOf(t, e.role) + t.cam_distance + t.terrain_shift_margin }));
+  // the ground round a pocket watch stays as it is, so the way to it and the wall it hangs on never go
+  for (const w of m.state.watches) v.push({ x: w.x, z: w.z, sight: t.watch_terrain_guard });
+  return v;
 }
 function buildWorld(t: Tune, rng: Rng): World {
   const world = W.makeWorld({ cellSize: t.cell_size, corridorWidth: t.corridor_width, ceilingHeight: t.ceiling_height });
@@ -139,7 +160,7 @@ function makeRunner(t: Tune, role: Role, isCpu: boolean): Runner {
     face: new V3(0, 0, 1), // face: the way the body runs on a wall (it can point up or down)
     speed: 0, vy: 0, cd: 0, lock: 0, flow: 1, phase: 0, ghostT: 0, moves: 0,
     input: { dir: new V3(), hint: new V3(), tp: false, want: null },
-    ai: { timer: 0, gx: 0, gz: 0, has: false, mem: false, memX: 0, memZ: 0, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0 },
+    ai: { timer: 0, gx: 0, gz: 0, has: false, mem: false, memX: 0, memZ: 0, tp: false, down: false, climb: false, same: false, gy: 0, want: null, hint: new V3(), lastK: -1, choice: -1, stuck: 0, override: 0, watch: -1, watchT: 0, skip: [], wentT: -Infinity },
   };
 }
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3();
@@ -333,6 +354,7 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
   const ai = e.ai, w = m.world, t = m.tune, rng = m.rng;
   const nodeX = (k: number): number => W.nodeX(w, k), nodeZ = (k: number): number => W.nodeZ(w, k);
   ai.timer -= dt; ai.override = Math.max(0, ai.override - dt);
+  if (ai.watch >= 0) ai.watchT += dt;
   // stuck against a corner: head for the middle of the nearest crossing for a moment
   // (standing at its goal, under a food on another surface, is not stuck)
   if (ai.has && e.speed < 0.8 && Math.hypot(ai.gx - e.feet.x, ai.gz - e.feet.z) > 1 && !ai.climb && !ai.down) { ai.stuck += dt; } else ai.stuck = 0;
@@ -392,15 +414,19 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
         ai.gx = nodeX(pick); ai.gz = nodeZ(pick);
       }
     }
+    // the thief and the pocket watches: with the police? near it gives the watch up and runs as
+    // above; otherwise it goes for the nearest one it would reach first
+    const goal = e.role === 'food' ? pickWatch(m, e, seen ? other : null) : null;
+    ai.down = false; ai.climb = false;
+    if (goal) seekWatch(m, e, goal);
     // the button: a catch needs the same surface, so the predator follows the food onto its
     // surface and the food leaves the predator's
     const myKey = surfKey(e.surf, e.n.x, e.n.z), otKey = surfKey(other.surf, other.n.x, other.n.z);
-    ai.down = false; ai.climb = false;
     // the food on a wall with the predator close behind it on a wall: the middle of a wall has no
     // way off by the button, so it runs up or down into reach of the ceiling or the floor, the one
     // farther from the predator, and kicks off there (below),
     // instead of lapping the pillar until it is caught
-    if (e.role === 'food' && e.surf === 'wall' && other.surf === 'wall' && gap < t.cpu_wall_exit_distance && rng() < skill) {
+    if (!goal && e.role === 'food' && e.surf === 'wall' && other.surf === 'wall' && gap < t.cpu_wall_exit_distance && rng() < skill) {
       if (other.feet.y < e.feet.y) ai.climb = true; else ai.down = true; // the way off away from the predator: the ceiling above it, or the floor
     }
     let follow: V3 | null = null;
@@ -429,7 +455,7 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
       }
       if (!follow && !ai.climb && e.surf === 'wall') ai.down = true;    // no way across from here: step down
     }
-    if (e.cd <= 0) {
+    if (e.cd <= 0 && !goal) {
       const gx = ai.gx - mx, gz = ai.gz - mz, gl = Math.hypot(gx, gz) || 1;
       const stalled = e.surf === 'wall' && !ai.down && !ai.climb && Math.abs((gx * -e.n.z + gz * e.n.x) / gl) < 0.3;
       let chosen: V3 | null = null;
@@ -459,11 +485,89 @@ export function cpuThink(m: Match, e: Runner, other: Runner, dt: number): void {
     ai.tp = true; ai.hint.copy(HINTS[0]); ai.want = off === 'floor' ? 'F' : 'C';
   }
   // on the food's own wall: straight at it, every step
-  ai.same = e.role === 'predator' && e.surf === 'wall' && sameSurface(e, other); ai.gy = other.feet.y;
-  if (ai.same) { ai.gx = other.feet.x; ai.gz = other.feet.z; }
+  if (e.role === 'predator') {
+    ai.same = e.surf === 'wall' && sameSurface(e, other); ai.gy = other.feet.y;
+    if (ai.same) { ai.gx = other.feet.x; ai.gz = other.feet.z; }
+  } else { // on its watch's own wall: straight at it, along the wall and up or down it
+    const wt = ai.watch >= 0 ? m.state.watches.find(o => o.id === ai.watch) : undefined;
+    if (ai.watch >= 0 && !wt) { ai.watch = -1; ai.watchT = 0; ai.timer = 0; } // eaten or gone: think again
+    ai.same = !!wt && onWatchWall(m, e, wt);
+    if (wt && ai.same) { ai.gy = wt.y; ai.gx = wt.x; ai.gz = wt.z; }
+  }
   const dx = ai.gx - e.feet.x, dz = ai.gz - e.feet.z, dl = Math.hypot(dx, dz);
   if (ai.has && dl > 0.25) e.input.dir.set(dx / dl, 0, dz / dl); else e.input.dir.set(0, 0, 0);
   e.input.tp = ai.tp; e.input.hint.copy(ai.hint); e.input.want = ai.tp ? ai.want : null; ai.tp = false; ai.want = null;
+}
+
+// ---- The CPU thief and the pocket watches: kept simple -------------------------------------
+/**
+ * The watch the CPU thief goes for now, or null. police is the police? when the thief can see
+ * it, else null. None while the police? is within cpu_watch_giveup_distance; else the nearest
+ * one, leaving out any the police? would reach first (it must be cpu_watch_lead nearer the thief
+ * than the police?). One it has gone for longer than cpu_watch_patience is given up for good.
+ */
+function pickWatch(m: Match, e: Runner, police: Runner | null): Watch | null {
+  const ai = e.ai, t = m.tune, ws = m.state.watches;
+  ai.skip = ai.skip.filter(id => ws.some(w => w.id === id));
+  if (ai.watch >= 0 && ai.watchT > t.cpu_watch_patience) { ai.skip.push(ai.watch); ai.watch = -1; ai.watchT = 0; }
+  let best: Watch | null = null, bd = Infinity;
+  if (!police || apart(e, police) > t.cpu_watch_giveup_distance) for (const w of ws) {
+    if (ai.skip.includes(w.id)) continue;
+    const d = Math.hypot(w.x - e.feet.x, w.y - e.feet.y, w.z - e.feet.z);
+    if (police && Math.hypot(w.x - police.feet.x, w.y - police.feet.y, w.z - police.feet.z) < d + t.cpu_watch_lead) continue;
+    if (d < bd) { bd = d; best = w; }
+  }
+  const id = best ? best.id : -1;
+  if (id !== ai.watch) { ai.watch = id; ai.watchT = 0; }
+  if (best) ai.wentT = m.state.t;
+  return best;
+}
+/** True when the runner is on the very wall the watch hangs on, within a cell of it. */
+function onWatchWall(m: Match, e: Runner, wt: Watch): boolean {
+  if (e.surf !== 'wall' || surfKey(e.surf, e.n.x, e.n.z) !== wt.key) return false;
+  const dx = wt.x - e.feet.x, dz = wt.z - e.feet.z;
+  return Math.abs(dx * e.n.x + dz * e.n.z) < 0.4 && Math.hypot(dx, dz) < m.world.cell;
+}
+/**
+ * Sets the CPU thief's goal and button for a watch: it runs to the spot under it by the
+ * corridors, kicks onto its wall from beside it, and reaches the ceiling (or comes down from
+ * it) by way of the nearest wall.
+ */
+function seekWatch(m: Match, e: Runner, wt: Watch): void {
+  const ai = e.ai, w = m.world, t = m.tune, mx = centerX(e), mz = centerZ(e);
+  const onWall = wt.ny === 0, myKey = surfKey(e.surf, e.n.x, e.n.z);
+  // where to stand: under (or over) the watch; for one on a wall, just off that wall
+  const sx = onWall ? wt.x + wt.nx * (e.r + 0.25) : wt.x, sz = onWall ? wt.z + wt.nz * (e.r + 0.25) : wt.z;
+  const straight = W.los(w, mx, mz, sx, sz);
+  if (straight) { ai.gx = sx; ai.gz = sz; }
+  else { // by the corridors, as the police? finds the thief
+    const span = Math.min(t.cpu_path_reach, Math.max(Math.abs(sx - mx), Math.abs(sz - mz)));
+    const found = W.distField(w, sx, sz, Math.ceil(span / w.cell) + PATH_PAD);
+    const field = (k: number): number => found.get(k) ?? Math.abs(W.nodeX(w, k) - sx) + Math.abs(W.nodeZ(w, k) - sz) + w.cell;
+    const eps = W.endpoints(w, mx, mz);
+    let pick = eps[0][0];
+    if (eps.length === 1) { let bv = Infinity; for (const o of W.adj(w, eps[0][0])) { const v = field(o); if (v < bv) { bv = v; pick = o; } } }
+    else if (eps[1][1] + field(eps[1][0]) < eps[0][1] + field(eps[0][0])) pick = eps[1][0];
+    ai.gx = W.nodeX(w, pick); ai.gz = W.nodeZ(w, pick);
+  }
+  ai.has = true; ai.want = null;
+  if (e.surf === 'wall') {
+    if (onWatchWall(m, e, wt)) return;          // along and up or down the wall: set each step in cpuThink
+    if (wt.key === 'C') ai.climb = true;        // up, and off onto the ceiling when it is in reach
+    else ai.down = true;                        // down to the floor, then on from there
+    return;
+  }
+  if (myKey === wt.key || e.cd > 0) return;     // on its surface already: just run there
+  if (onWall) { // beside its wall: kick onto it
+    if (Math.hypot(sx - e.feet.x, sz - e.feet.z) < 0.7 && teleportOptions(m, e).some(o => surfKey(o.surf, o.nx, o.nz) === wt.key)) { ai.tp = true; ai.hint.copy(HINTS[0]); ai.want = wt.key; }
+    return;
+  }
+  // floor to ceiling or back: by way of a wall, once the watch is near
+  if (!straight && Math.hypot(wt.x - mx, wt.z - mz) > t.cpu_watch_wall_search) return;
+  if (teleportOptions(m, e).some(o => o.surf === 'wall')) { ai.tp = true; ai.hint.copy(HINTS[0]); return; }
+  let bt = Infinity, bi = -1; // not close enough to a wall to kick: walk up to the nearest one
+  AXES.forEach(([ax, az], i) => { const d = W.rayWall(w, e.feet.x, e.feet.z, ax, az, 16); if (d >= 0 && d < bt) { bt = d; bi = i; } });
+  if (bi >= 0) { ai.gx = e.feet.x + AXES[bi][0] * (bt - e.r - 0.2); ai.gz = e.feet.z + AXES[bi][1] * (bt - e.r - 0.2); }
 }
 
 // ---- The match ----------------------------------------------------------------------------
@@ -488,7 +592,7 @@ function placePair(m: Match, foodNode: number): void {
   for (const [e, ex, ez, hx, hz] of spots) {
     e.feet.set(ex, 0, ez); e.prev.copy(e.feet); e.n.set(0, 1, 0); e.surf = 'floor'; e.heading.set(hx, 0, hz);
     e.speed = 0; e.vy = 0; e.cd = 0; e.lock = 0; e.flow = 1; e.face.copy(e.heading); e.input.want = null; e.ghostT = 0;
-    e.ai.timer = 0; e.ai.has = false; e.ai.mem = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null;
+    e.ai.timer = 0; e.ai.has = false; e.ai.mem = false; e.ai.lastK = -1; e.ai.stuck = 0; e.ai.override = 0; e.ai.tp = false; e.ai.down = false; e.ai.climb = false; e.ai.same = false; e.ai.want = null; e.ai.watch = -1; e.ai.watchT = 0; e.ai.wentT = -Infinity;
   }
   m.hooks.placed?.(m);
 }
@@ -508,13 +612,13 @@ export function newMatch<R extends Runner = Runner>(o: MatchOptions<R>): Match<R
   const predator = runner('predator'), food = runner('food');
   const state: State<R> = {
     t: 0, gap: 0, on: 'floor', phase: 'intro', phaseT: t.role_intro, timeLeft: t.match_time, lives: t.lives,
-    role, difficulty: o.difficulty, catches: 0, winner: '', gained: '', seed,
+    role, difficulty: o.difficulty, catches: 0, winner: '', gained: '', seed, played: 0, eaten: 0, watches: [],
     predator, food, player: role === 'predator' ? predator : food, cpu: role === 'predator' ? food : predator,
   };
   const m: Match<R> = {
     tune: t, rng, world, state, events: o.events ?? [], hooks,
     diffs: { predator: o.diffs?.predator ?? o.difficulty, food: o.diffs?.food ?? o.difficulty },
-    shiftT: t.terrain_shift_interval,
+    shiftT: t.terrain_shift_interval, watch: newWatchState(t.watch_first_delay),
   };
   placePair(m as unknown as Match, HOME);
   return m;
@@ -563,9 +667,13 @@ export function stepMatch<R extends Runner>(m: Match<R>, dt: number, drive: () =
   s.gap = Math.round(bodyGap(p, f) * 10) / 10; s.on = s.player.surf;
   if (s.gap <= 0 && sameSurface(p, f)) { // bodies touch, on the same surface
     s.lives--; s.catches++; s.phase = 'caught'; s.phaseT = m.tune.catch_pause;
+    if (f.isCpu && s.t - f.ai.wentT <= m.tune.cpu_watch_chase_window) m.watch.stats.caughtGoing++; // on its way to a watch, or just off it
     m.events.push({ t: s.t, type: 'catch', lives: s.lives });
     return;
   }
+  // the pocket watches: their clock runs only here, in play, so a catch and a restart hold it too
+  if (stepWatches(m as unknown as Match, dt)) { s.timeLeft = 0; finish(m as unknown as Match, 'food'); return; }
+  s.played += dt;
   s.timeLeft -= dt;
   if (s.timeLeft <= 0) { s.timeLeft = 0; finish(m as unknown as Match, 'food'); }
 }

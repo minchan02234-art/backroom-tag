@@ -14,26 +14,33 @@ function shipped(): Tune {
 const MATCH = config.match_time.value;
 
 describe('the match record', () => {
-  it('counts the whole clock as lasted when the thief lasts to the end', () => {
-    expect(matchRecord({ timeLeft: 0, matchTime: MATCH, moves: 4, catches: 1 })).toEqual({
-      held: MATCH, heldText: `${Math.floor(MATCH / 60)}:${String(MATCH % 60).padStart(2, '0')}`, moves: 4, batonsLost: 1,
+  it('counts the whole clock as lasted when the thief lasts to the end with no watch eaten', () => {
+    expect(matchRecord({ played: MATCH, matchTime: MATCH, moves: 4, catches: 1, watches: 0 })).toEqual({
+      held: MATCH, heldText: `${Math.floor(MATCH / 60)}:${String(MATCH % 60).padStart(2, '0')}`, moves: 4, batonsLost: 1, watchesEaten: 0,
     });
   });
 
   it('counts only whole seconds played, never rounding up', () => { // the exact numbers are the point
-    const r = matchRecord({ timeLeft: 180 - 75.9, matchTime: 180, moves: 0, catches: 3 });
+    const r = matchRecord({ played: 75.9, matchTime: 300, moves: 0, catches: 3, watches: 0 });
     expect(r.held).toBe(75);
     expect(r.heldText).toBe('1:15');
   });
 
   it('shows nothing lasted before the clock has run', () => {
-    expect(matchRecord({ timeLeft: MATCH, matchTime: MATCH, moves: 0, catches: 0 }).heldText).toBe('0:00');
+    expect(matchRecord({ played: 0, matchTime: MATCH, moves: 0, catches: 0, watches: 0 }).heldText).toBe('0:00');
   });
 
   it('takes one baton for each catch and the player\'s surface changes as they are', () => {
-    const r = matchRecord({ timeLeft: 10, matchTime: MATCH, moves: 17, catches: 2 });
+    const r = matchRecord({ played: MATCH - 10, matchTime: MATCH, moves: 17, catches: 2, watches: 0 });
     expect(r.batonsLost).toBe(2);
     expect(r.moves).toBe(17);
+  });
+
+  it('shows the time really played, not the clock the watches cut, and how many watches were eaten', () => { // the exact numbers are the point
+    // twelve watches took 120 s off a 300 s clock: the thief won after 180 s of play
+    const r = matchRecord({ played: 180, matchTime: 300, moves: 9, catches: 1, watches: 12 });
+    expect(r.heldText).toBe('3:00');
+    expect(r.watchesEaten).toBe(12);
   });
 });
 
@@ -86,9 +93,10 @@ describe('the count before the start', () => {
 
 describe('the surface changes a match counts', () => {
   it('counts every teleport each runner makes, and never fewer', () => {
-    // Arrange: thirty seconds of two mid CPUs, who use the button often
+    // Arrange: thirty seconds of two mid CPUs, who use the button often (no pocket watches: a thief
+    // going for one keeps to its way and may not kick at all)
     const t = shipped(), events: { type: string; who?: string }[] = [];
-    const m = newMatch({ tune: { ...t, match_time: 30 }, seed: 11, role: 'food', difficulty: 'mid', bothCpu: true, events });
+    const m = newMatch({ tune: { ...t, match_time: 30, watch_max: 0 }, seed: 11, role: 'food', difficulty: 'mid', bothCpu: true, events });
     // Act
     for (let i = 0; i < 60 * 40 && m.state.phase !== 'done'; i++) stepMatch(m, STEP, () => {
       cpuThink(m, m.state.predator, m.state.food, STEP); cpuThink(m, m.state.food, m.state.predator, STEP);

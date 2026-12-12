@@ -9,11 +9,17 @@ import { cpuThink, newMatch, stepMatch, type Diff, type Role, type Tune } from '
 export interface MatchResult {
   seed: number;
   winner: Role;
-  /** Seconds the match clock ran: match_time when the food held out. */
+  /** Seconds the match clock really ran: what was played, whatever the watches cut. */
   length: number;
   catches: number;
   /** Clock seconds to the first catch; null when there was none. */
   firstCatch: number | null;
+  /** The pocket watches (src/game/watch.ts WatchStats): made, eaten, lost to distance, eaten after a change of surface, catches on the way to one. */
+  made: number;
+  eaten: number;
+  lost: number;
+  crossed: number;
+  caughtGoing: number;
 }
 
 /** What a batch of matches came to. Rates are 0 to 1; times in seconds. */
@@ -73,10 +79,10 @@ export function runMatch(t: Tune, seed: number, diffs: Record<Role, Diff>): Matc
     const before = s.catches;
     m.events.length = 0; // nobody reads them here
     stepMatch(m, STEP, drive);
-    if (s.catches > before && firstCatch === null) firstCatch = t.match_time - s.timeLeft;
+    if (s.catches > before && firstCatch === null) firstCatch = s.played;
   }
   if (s.phase !== 'done') throw new Error(`match ${seed} did not end in ${limit} steps`);
-  return { seed, winner: s.winner as Role, length: t.match_time - s.timeLeft, catches: s.catches, firstCatch };
+  return { seed, winner: s.winner as Role, length: s.played, catches: s.catches, firstCatch, ...m.watch.stats };
 }
 
 /** Adds up a batch of results. */
@@ -128,5 +134,86 @@ export function csvRows(rows: SweepRow[], knob: string | null): string[] {
     const s = r.summary;
     const c = [s.runs, s.predatorWins, s.foodWins, s.predatorRate, s.foodRate, s.avgLength, s.minLength, s.maxLength, s.avgCatches, s.avgFirstCatch, s.withCatch].map(num);
     return [knob ?? '', knob ? num(r.value) : '', ...c].join(',');
+  });
+}
+
+// ---- The pocket watches' table ------------------------------------------------------------
+/** What a sweep of the watch values aims at (data/sim_settings.json "watch_goal"). */
+export interface WatchGoal {
+  /** Watches eaten a match: the average wanted, and the range every match should fall in. */
+  eaten_avg: number;
+  eaten_min: number;
+  eaten_max: number;
+  /** Seconds a match should really last on average. */
+  length_avg: number;
+  /** Seconds a match counts as short within (3:30 is 210). */
+  within: number;
+}
+
+/** What a batch came to for the pocket watches. Rates are 0 to 1; times in seconds. */
+export interface WatchSummary {
+  runs: number;
+  avgEaten: number; minEaten: number; maxEaten: number;
+  avgLength: number; maxLength: number;
+  /** The share of matches that ended within goal.within seconds. */
+  withinRate: number;
+  predatorRate: number; foodRate: number;
+  /** Of the watches that appeared: the share eaten, and the share that went for distance. */
+  eatenShare: number; lostShare: number;
+  /** Catches on the way to a watch, over the whole batch. */
+  caughtGoing: number;
+  /** Of the watches eaten: the share on another surface than the thief's when they appeared. */
+  crossedShare: number;
+  /** The share of matches with eaten_min to eaten_max watches eaten. */
+  inRangeRate: number;
+  /** How far from the goal, 0 the goal itself: see watchSummary. */
+  miss: number;
+}
+
+/**
+ * Adds up a batch for the pocket watches. miss is the distance from the goal: the average
+ * eaten off eaten_avg and the average length off length_avg, each as a share of its goal, plus
+ * the share of matches outside eaten_min to eaten_max.
+ */
+export function watchSummary(rs: MatchResult[], goal: WatchGoal): WatchSummary {
+  const n = rs.length, sum = (f: (r: MatchResult) => number): number => rs.reduce((a, r) => a + f(r), 0);
+  const made = sum(r => r.made), eaten = sum(r => r.eaten), avgEaten = n ? eaten / n : 0, avgLength = n ? sum(r => r.length) / n : 0;
+  const pw = rs.filter(r => r.winner === 'predator').length;
+  const inRange = rs.filter(r => r.eaten >= goal.eaten_min && r.eaten <= goal.eaten_max).length;
+  const inRangeRate = n ? inRange / n : 0;
+  return {
+    runs: n, avgEaten, minEaten: n ? Math.min(...rs.map(r => r.eaten)) : 0, maxEaten: n ? Math.max(...rs.map(r => r.eaten)) : 0,
+    avgLength, maxLength: n ? Math.max(...rs.map(r => r.length)) : 0,
+    withinRate: n ? rs.filter(r => r.length <= goal.within).length / n : 0,
+    predatorRate: n ? pw / n : 0, foodRate: n ? (n - pw) / n : 0,
+    eatenShare: made ? eaten / made : 0, lostShare: made ? sum(r => r.lost) / made : 0,
+    caughtGoing: sum(r => r.caughtGoing), crossedShare: eaten ? sum(r => r.crossed) / eaten : 0,
+    inRangeRate,
+    miss: Math.abs(avgEaten - goal.eaten_avg) / goal.eaten_avg + Math.abs(avgLength - goal.length_avg) / goal.length_avg + (1 - inRangeRate),
+  };
+}
+
+const mmss = (v: number): string => { const s = Math.round(v); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+/** The watch table's columns, after the ones that name the row. */
+const WATCH_HEAD = ['판 수', '먹은 시계 평균', '최소', '최대', '경기 시간 평균', '가장 긴 경기', '3:30 안에 끝난 판', '경찰? 승률', '도둑 승률', '생긴 시계 중 먹은 비율', '멀어져 사라진 비율', '먹으러 가다 잡힌 횟수', '면을 옮겨 먹은 비율', '10~18개인 판', '목표와의 거리'];
+/** One row of the watch table: what names it (a level, the values turned) and what its batch came to. */
+export interface WatchRow { labels: string[]; summary: WatchSummary }
+
+/** A Markdown table of watch rows; names are the headers of each row's labels. */
+export function watchTable(rows: WatchRow[], names: string[]): string {
+  const line = (c: string[]): string => '| ' + c.join(' | ') + ' |', head = [...names, ...WATCH_HEAD];
+  const cellsOf = (s: WatchSummary): string[] => [String(s.runs), s.avgEaten.toFixed(1), String(s.minEaten), String(s.maxEaten), mmss(s.avgLength), mmss(s.maxLength),
+    pct(s.withinRate), pct(s.predatorRate), pct(s.foodRate), pct(s.eatenShare), pct(s.lostShare), String(s.caughtGoing), pct(s.crossedShare), pct(s.inRangeRate), s.miss.toFixed(2)];
+  return [line(head), line(head.map(() => '---')), ...rows.map(r => line([...r.labels, ...cellsOf(r.summary)]))].join('\n');
+}
+
+/** The header watchCsv's rows go under, after the columns that name the row. */
+export const WATCH_CSV_HEAD = 'runs,avg_eaten,min_eaten,max_eaten,avg_length,max_length,within_rate,predator_rate,food_rate,eaten_share,lost_share,caught_going,crossed_share,in_range_rate,miss';
+/** The same rows as CSV, with plain numbers (rates 0 to 1, seconds). */
+export function watchCsv(rows: WatchRow[]): string[] {
+  const num = (v: number): string => String(Math.round(v * 1000) / 1000);
+  return rows.map(r => {
+    const s = r.summary;
+    return [...r.labels, ...[s.runs, s.avgEaten, s.minEaten, s.maxEaten, s.avgLength, s.maxLength, s.withinRate, s.predatorRate, s.foodRate, s.eatenShare, s.lostShare, s.caughtGoing, s.crossedShare, s.inRangeRate, s.miss].map(num)].join(',');
   });
 }

@@ -173,14 +173,14 @@ test('the scoreboard holds police?, the clock and thief with its batons, and cou
   expect(seen.after).toBe('run');
   expect(seen.countShown).toBe('none');
   expect(seen.left).toBe('경찰?');
-  expect(seen.clock).toBe('3:00');
+  expect(seen.clock).toBe(`${Math.floor(config.match_time.value / 60)}:${String(config.match_time.value % 60).padStart(2, '0')}`); // 5:00
   expect(seen.right).toBe('도둑');
   expect(seen.batons).toBe(config.lives.value);
   expect(seen.oldHud).toBe(false); // one board: no separate lives box
   expect(errors).toEqual([]);
 });
 
-test('the results show who won and the match record: time lasted, surface changes, batons taken', async ({ page }) => {
+test('the results show who won and the match record: time lasted, surface changes, batons taken, watches eaten', async ({ page }) => {
   // Arrange: a match as the thief, caught at once every life
   const errors = await open(page, 'manual=1&render=cheap&seed=5&role=food');
   const out = await page.evaluate(() => {
@@ -188,7 +188,7 @@ test('the results show who won and the match record: time lasted, surface change
     type V = { copy(v: V): void };
     type B = { feet: V; prev: V; n: V; surf: string };
     g.press('Enter'); g.step(1, false);
-    const st = g.state as unknown as { phase: string; timeLeft: number; predator: B; food: B; player: { moves: number } };
+    const st = g.state as unknown as { phase: string; played: number; predator: B; food: B; player: { moves: number } };
     // Act
     for (let i = 0; i < 6000 && g.scene !== 'results'; i++) {
       if (st.phase === 'run') { const p = st.predator, f = st.food; p.feet.copy(f.feet); p.prev.copy(f.feet); p.n.copy(f.n); p.surf = f.surf; }
@@ -196,17 +196,58 @@ test('the results show who won and the match record: time lasted, surface change
     }
     g.step(1, true);
     const text = (id: string): string => document.getElementById(id)!.textContent!;
-    return { scene: g.scene, head: text('resHead'), time: text('statTime'), moves: text('statMoves'), batons: text('statBatons'),
-      timeLeft: st.timeLeft, playerMoves: st.player.moves, shown: getComputedStyle(document.getElementById('resStats')!).display };
+    return { scene: g.scene, head: text('resHead'), time: text('statTime'), moves: text('statMoves'), batons: text('statBatons'), watches: text('statWatches'),
+      played: st.played, playerMoves: st.player.moves, shown: getComputedStyle(document.getElementById('resStats')!).display };
   });
   // Assert
   expect(out.scene).toBe('results');
   expect(out.head).toBe('패배');
   expect(out.batons).toBe(`${config.lives.value}개`);
   expect(out.moves).toBe(`${out.playerMoves}번`);
-  const held = Math.floor(config.match_time.value - out.timeLeft + 1e-6);
+  expect(out.watches).toBe('0개');
+  const held = Math.floor(out.played + 1e-6);
   expect(out.time).toBe(`${Math.floor(held / 60)}:${String(held % 60).padStart(2, '0')}`);
   expect(out.shown).not.toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('a pocket watch appears, shows on the thief\'s board when eaten as −10초, cuts the clock, and counts in the results', async ({ page }) => {
+  // Arrange: a match as the thief, played until the first watch is out
+  const errors = await open(page, 'manual=1&render=cheap&seed=5&role=food');
+  const out = await page.evaluate(() => {
+    const g = window.game!;
+    type V = { set(x: number, y: number, z: number): void; copy(v: V): void };
+    type Wt = { x: number; y: number; z: number; nx: number; ny: number; nz: number };
+    g.press('Enter'); g.step(1, false);
+    const st = g.state as unknown as { phase: string; timeLeft: number; eaten: number; watches: Wt[]; food: { feet: V; prev: V; n: V; surf: string }; predator: { feet: V; prev: V } };
+    const far = (): void => { st.predator.feet.set(4000, 0, 4000); st.predator.prev.copy(st.predator.feet); }; // the police? out of the way
+    for (let i = 0; i < 3000 && st.watches.length === 0; i++) { if (st.phase === 'run') far(); g.step(1, false); }
+    g.step(1, true);
+    const made = st.watches.length, cutBefore = document.getElementById('cut')!.classList.contains('on'), clock = st.timeLeft;
+    // Act: the thief stands on the watch's spot, on its surface
+    const w = st.watches[0];
+    st.food.feet.set(w.x, w.y, w.z); st.food.prev.copy(st.food.feet); st.food.n.set(w.nx, w.ny, w.nz);
+    st.food.surf = w.ny > 0 ? 'floor' : w.ny < 0 ? 'ceil' : 'wall';
+    g.step(1, true);
+    const cut = document.getElementById('cut')!;
+    const seen = { made, cutBefore, eaten: st.eaten, dropped: clock - st.timeLeft, cutOn: cut.classList.contains('on'), cutText: cut.textContent };
+    // then caught every life, to the results
+    for (let i = 0; i < 6000 && g.scene !== 'results'; i++) {
+      if (st.phase === 'run') { st.predator.feet.copy(st.food.feet); st.predator.prev.copy(st.food.feet); (st.predator as unknown as { n: V; surf: string }).n.copy(st.food.n); (st.predator as unknown as { surf: string }).surf = st.food.surf; }
+      g.step(1, i % 30 === 0);
+    }
+    g.step(1, true);
+    return { ...seen, scene: g.scene, watches: document.getElementById('statWatches')!.textContent, eatenAtEnd: st.eaten };
+  });
+  // Assert
+  expect(out.made).toBe(1);
+  expect(out.cutBefore).toBe(false);
+  expect(out.eaten).toBe(1);
+  expect(out.dropped).toBeCloseTo(config.watch_time_cut.value + 1 / 60, 6);
+  expect(out.cutOn).toBe(true);
+  expect(out.cutText).toBe(`−${config.watch_time_cut.value}초`);
+  expect(out.scene).toBe('results');
+  expect(out.watches).toBe(`${out.eatenAtEnd}개`);
   expect(errors).toEqual([]);
 });
 

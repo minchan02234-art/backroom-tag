@@ -41,6 +41,9 @@ export class Whistle {
   /** make gives the AudioContext (src/hook.ts audioContext: a check may inject its own). */
   constructor(private readonly make: () => AudioContext) {}
 
+  /** The audio once a key or a click has made it, else null: another sound (the watch's wind) plays on it. */
+  context(): AudioContext | null { return this.ctx; }
+
   /** Makes the audio ready, or wakes it: call from a key press or a click. */
   unlock(): void {
     try {

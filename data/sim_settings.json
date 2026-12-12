@@ -7,5 +7,17 @@
     "restart_distance": [6, 9, 12, 15, 18],
     "tp_cooldown": [0.1, 0.2, 0.3, 0.4, 0.6],
     "fog_distance": [12, 18, 24, 30, 36]
+  },
+  "watch_goal": { "eaten_avg": 12.5, "eaten_min": 10, "eaten_max": 18, "length_avg": 180, "within": 210 },
+  "grids": {
+    "watch": {
+      "runs": 50,
+      "levels": ["easy", "mid", "hard"],
+      "knobs": {
+        "watch_interval": [4, 6, 8, 10],
+        "watch_min_gap": [5, 8, 12],
+        "watch_max": [2, 3, 4]
+      }
+    }
   }
 }

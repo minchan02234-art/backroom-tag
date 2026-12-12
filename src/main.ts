@@ -9,10 +9,12 @@ import * as M from './game/match';
 import * as T from './game/tentacle';
 import { countNumber, matchRecord } from './game/record';
 import { Whistle, startsPlay } from './audio/whistle';
+import { Winder } from './audio/winder';
 import { posterFit, posterLane } from './ui/poster';
 import type { World } from './game/types';
 import { Lamps } from './render/lamps';
 import { Dust } from './render/dust';
+import { Watches } from './render/watches';
 
 type Role = M.Role;
 type Diff = M.Diff;
@@ -64,6 +66,8 @@ const down = new Set<string>(), hit = new Set<string>();
 const pressed = (code: string): boolean => hit.has(code); // true for one step after the key goes down
 /** The referee's whistle at the start of play. The browser lets sound start only after a key or a click. */
 const whistle = new Whistle(audioContext);
+/** The wind of a pocket watch being eaten, on the whistle's unlocked audio. */
+const winder = new Winder(() => whistle.context());
 addEventListener('pointerdown', () => whistle.unlock());
 addEventListener('keydown', e => {
   whistle.unlock();
@@ -578,9 +582,17 @@ const hooks: M.Hooks<Runner> = {
     dust.clear();
     snapCamera();
   },
+  ate(w, cut) { // the watch winds itself away; the board shows what came off the clock
+    watches.eat(w, state.t); winder.wind(tune.watch_volume);
+    if (cut > 0) { cutFlash = tune.watch_flash_time; cutN++; }
+  },
 };
+/** Seconds the board's "−10초" still shows, and how many times it has come up (a new one starts it again). */
+let cutFlash = 0, cutN = 0;
 const actors = new THREE.Group(); scene3.add(actors);
 const dust = new Dust(tune, m => lamps.apply(m, 'glow')); scene3.add(dust.points);
+/** The pocket watches: both roles see the ones inside their fog. */
+const watches = new Watches(CONFIG.watch_max.max, tune, m => lamps.apply(m, 'glow')); scene3.add(watches.group);
 const _mx = new THREE.Matrix4(), _r = new V3(), _fw = new V3();
 function targetQuat(e: Runner, out: THREE.Quaternion): void {
   const fwd = e.surf === 'wall' ? e.face : e.heading;
@@ -637,7 +649,7 @@ function snapCamera(): void {
 }
 function reset(): void {
   const forced = params.get('role');
-  actors.clear();
+  actors.clear(); watches.clear(); cutFlash = 0;
   M.newMatch<Runner>({ // its placed hook sets match_, state and world
     tune, seed: Number(params.get('seed')) || CONFIG.seed || (window.GAME_CLOCK ? 1 : (Date.now() & 0x7fffffff)) || 1,
     role: forced === 'predator' || forced === 'food' ? forced : playAs === 'random' ? null : playAs, difficulty, events, hooks,
@@ -731,7 +743,7 @@ const scenes: Record<SceneName, { update(dt: number): void; draw(): void }> = {
       if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
       const was = state.phase;
       M.stepMatch(match_, dt, () => { readHuman(state.player); M.cpuThink(match_, state.cpu, state.player, dt); });
-      dust.step(dt);
+      dust.step(dt); watches.step(dt); cutFlash = Math.max(0, cutFlash - dt);
       if (was !== 'caught') updateCamera(dt);
       if (startsPlay(was, state.phase)) whistle.blow(tune.whistle_pitch, tune.whistle_volume); // 3, 2, 1, 삑 삐익~
       if (state.phase === 'done') { scene = 'results'; resultsLock = RESULTS_LOCK; }
@@ -788,7 +800,7 @@ function drawActors(alpha: number, still: number): void {
 }
 
 // ---- HTML screens and the HUD -----------------------------------------------------------
-const ui = { scene: '', clock: '', lives: -1, batons: -1, count: -1, phase: '', diff: '', play: '', row: -1, dark: -1 };
+const ui = { scene: '', clock: '', lives: -1, batons: -1, count: -1, phase: '', diff: '', play: '', row: -1, dark: -1, cutN: 0, cutOn: false };
 /**
  * How dark the screen is: going dark at the end of the catch beat, then lifting over the same
  * time once the next life is placed, or as the results come up after the last catch.
@@ -821,19 +833,26 @@ function drawUI(): void {
       $('resHead').textContent = won ? '승리!' : '패배';
       $('resHead').className = won ? 'food' : 'pred';
       $('resWhy').textContent = state.winner === 'food'
-        ? (P ? '도둑이 끝까지 버텼습니다' : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
+        ? (P ? '도둑이 끝까지 버텼습니다' : state.eaten > 0 ? `회중시계 ${state.eaten}개로 시간을 줄여 버텨 냈습니다` : `${fmtClock(tune.match_time)}을 버텨 냈습니다`)
         : (P ? `도둑을 ${tune.lives}번 모두 잡았습니다` : `${tune.lives}번 모두 잡혔습니다`);
       const names: Record<Diff, string> = { easy: '쉬움', mid: '중간', hard: '어려움' };
-      const rec = matchRecord({ timeLeft: state.timeLeft, matchTime: tune.match_time, moves: state.player.moves, catches: state.catches });
+      const rec = matchRecord({ played: state.played, matchTime: tune.match_time, moves: state.player.moves, catches: state.catches, watches: state.eaten });
       $('statTime').textContent = rec.heldText;
       $('statMoves').textContent = `${rec.moves}번`;
       $('statBatons').textContent = `${rec.batonsLost}개`;
+      $('statWatches').textContent = `${rec.watchesEaten}개`;
       $('resStat').textContent = `역할: ${P ? '경찰?' : '도둑'} · CPU: ${names[state.difficulty]}`;
     }
   }
   if (scene === 'play' || scene === 'pause' || scene === 'results') drawMap();
   const c = fmtClock(state.timeLeft);
   if (ui.clock !== c) { ui.clock = c; $('clock').textContent = c; }
+  if (cutFlash > 0 && ui.cutN !== cutN) { // a watch was eaten: "−10초" pops under the clock, again for each one
+    ui.cutN = cutN; ui.cutOn = true;
+    const el = $('cut');
+    el.textContent = `−${tune.watch_time_cut}초`; el.style.setProperty('--cut-time', `${tune.watch_flash_time}s`);
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  } else if (cutFlash <= 0 && ui.cutOn) { ui.cutOn = false; ui.cutN = cutN; $('cut').classList.remove('on'); }
   if (ui.batons !== tune.lives) { // one baton on the board for each of the thief's lives
     ui.batons = tune.lives; ui.lives = -1;
     $('batons').innerHTML = '<i class="baton"></i>'.repeat(Math.max(0, Math.round(tune.lives)));
@@ -930,6 +949,14 @@ function drawMap(): void {
     g.fillStyle = them.role === 'food' ? '#ffffff' : '#ff2d22';
     g.beginPath(); g.arc(tx, ty, px * 0.035, 0, Math.PI * 2); g.fill();
   }
+  // the pocket watches: small golden dots, on the thief's map only (at the rim when far)
+  if (me.role === 'food') for (const w of state.watches) {
+    let [tx, ty] = toMap(w.x, w.z);
+    const k = Math.hypot(tx - R, ty - R), lim = R - px * 0.03;
+    if (k > lim) { tx = R + (tx - R) * lim / k; ty = R + (ty - R) * lim / k; }
+    g.fillStyle = '#ffcf3a';
+    g.beginPath(); g.arc(tx, ty, px * 0.02, 0, Math.PI * 2); g.fill();
+  }
   // you: an arrow in the middle, pointing the way you run
   const hx = me.heading.x, hz = me.heading.z, a = Math.atan2(-hx * co + hz * si, hx * si + hz * co), L = px * 0.05;
   g.translate(R, R); g.rotate(a);
@@ -960,6 +987,7 @@ function drawFrame(): void {
   if (fog.far !== see) { fog.far = see; fog.near = see * FOG_NEAR; }
   syncWorldMeshes();
   scenes[scene].draw(); drawUI();
+  watches.sync(scene === 'title' || scene === 'figures' ? [] : state.watches, state.t, camera.quaternion);
   lamps.look(tune);
   [state.predator, state.food].forEach((e, k) => { // each runner's soft shadow under every lamp near it
     const p = e.mesh.position, half = e.h * lookScale(e) / 2;

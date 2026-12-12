@@ -6,7 +6,7 @@ holds no comments. The values themselves are in `data/config.json`.
 - `seed`: 0 = a new map and role every match; any other number (or ?seed=) fixes them
 
 ---- 한 판 ----
-- `match_time`: s, 푸드가 버티면 이기는 시간
+- `match_time`: s, 푸드가 버티면 이기는 시간 (5분 = 300). 회중시계를 먹으면 남은 시간이 줄어든다
 - `lives`: 푸드의 라이프
 - `catch_pause`: s, 잡힌 뒤 촉수 연출의 전체 길이. 이 동안 시계는 멈춘다 [지시문]
 - `catch_fade`: s, 촉수 연출 끝의 화면이 어두워지는 시간 (catch_pause 안에 들어간다). 다음 목숨이 놓인 뒤 같은 시간에 걸쳐 다시 밝아진다
@@ -115,6 +115,32 @@ holds no comments. The values themselves are in `data/config.json`.
 - `cpu_wall_exit_distance`: m, CPU 푸드가 벽 위에 있고 프레데터도 벽 위에서 이만큼 가까이 오면, 벽 아래로 내려가 바닥으로 순간이동해 빠져나간다 (0이면 안 함). 난이도별로 그렇게 판단하는 확률은 cpu_*_tp
 - `cpu_path_reach`: m, CPU가 복도를 따라 길을 찾는 최대 거리. 상대가 이보다 멀면 그 방향으로 곧장 간다
 
+---- 회중시계 (도둑이 먹으면 남은 시간이 줄어든다) ----
+경기 시간(`match_time`, 5분 = 300)과 아래 값들이 이 규칙의 전부다. 전부 data/config.json의 `watch_` 묶음에 모여 있다.
+- `watch_time_cut`: s, 시계 하나를 먹으면 줄어드는 남은 시간. 남은 시간이 이 값 이하일 때 먹으면 그 자리에서 도둑이 이긴다
+- `watch_first_delay`: s, 경기 시작 뒤 첫 시계가 생길 때까지
+- `watch_interval`: s, 그 뒤로 시계가 생기는 간격. 실제로 흐른 경기 시간으로 세고(시간이 줄어도 그대로), 잡히는 연출과 다시 출발하는 동안에는 멈춘다
+- `watch_max`: 개, 동시에 있을 수 있는 시계 수. 이만큼 있으면 그 간격에는 생기지 않는다. 0이면 시계가 없다
+- `watch_min_gap`: m, 새 시계가 이미 있는 시계와 떨어져야 하는 거리
+- `watch_despawn_distance`: m, 도둑과 이보다 멀어진 시계는 사라지고 바로 새 시계가 생긴다
+- `watch_spawn_min`, `watch_spawn_max`: m, 도둑이 달리는 방향 앞쪽으로 복도를 따라 이 거리 사이의 무작위 위치에 생긴다
+- `watch_chance_floor`, `watch_chance_wall_left`, `watch_chance_wall_right`, `watch_chance_ceiling`: 면마다 생길 확률의 비중(네 값이 같으면 균등, 0이면 그 면에는 안 생김). 왼쪽·오른쪽은 도둑이 달려가는 방향 기준
+- 고른 값의 근거: `watch_interval` 10, `watch_min_gap` 12, `watch_max` 4는 간격(4·6·8·10) × 거리(5·8·12) × 개수(2·3·4) 조합을 난이도별 50판씩 돌린 표(production/sim/watch-grid-20261212-093440.md)에서 목표(한 판 평균 12~13개, 실제 경기 3분 안팎)에 가장 가까웠던 조합이다. 200판 재실행은 production/sim/sim-20261212-100810.md(쉬움), -100906.md(중간), -101028.md(어려움)
+- `watch_terrain_guard`: m, 시계 둘레 이 거리 안의 복도는 지형을 새로 만드는 대상에서 뺀다
+- `watch_touch`: m, 먹히는 범위. 도둑 몸(반지름)에 이만큼을 더한 거리 안에 시계가 들어오면 먹는다 (같은 면일 때만)
+- `watch_hover`: m, 시계가 면에서 떠 있는 높이
+- `watch_size`: m, 시계의 반지름 (보이는 크기만)
+- `watch_spin`: 도/초, 시계가 도는 빠르기
+- `watch_glow`: 시계 둘레 빛의 세기, 0~1
+- `watch_eat_time`: s, 먹었을 때 시곗바늘이 거꾸로 돌며 사라지는 시간
+- `watch_flash_time`: s, 전광판에 "−10초"가 떠 있는 시간
+- `watch_volume`: 태엽 감는 소리 크기, 0~1
+- `cpu_watch_giveup_distance`: m, 도둑 CPU는 경찰?이 이 거리 안에 보이면 시계를 포기하고 도망친다. 시뮬레이션에서 10이면 시계를 거의 못 먹고(중간 난이도 평균 3개), 5에서 간격 값에 따라 먹는 수가 달라져서 5로 뒀다
+- `cpu_watch_lead`: m, 도둑 CPU는 경찰?이 자기보다 먼저 닿을 시계는 고르지 않는다. 시계까지 자기 거리가 경찰?의 거리보다 이만큼 넘게 짧아야 간다
+- `cpu_watch_chase_window`: s, 시뮬레이션 집계용. 도둑 CPU가 시계를 쫓던 때부터 이 시간 안에 잡히면 "먹으러 가다 잡힘"으로 센다
+- `cpu_watch_patience`: s, 도둑 CPU가 한 시계를 이 시간 넘게 못 먹으면 그 시계는 포기한다
+- `cpu_watch_wall_search`: m, 도둑 CPU가 천장(또는 바닥)의 시계로 가려고 벽을 찾기 시작하는 거리
+
 ---- 승률 시뮬레이션 (data/sim_settings.json, `npm run sim`) ----
 게임의 값이 아니라 시뮬레이션을 어떻게 돌릴지다. 게임은 이 파일을 읽지 않는다.
 - `runs`: 한 배치에 돌리는 판 수 (--runs로 바꿈)
@@ -125,3 +151,5 @@ holds no comments. The values themselves are in `data/config.json`.
   - `restart_distance`: m, data/config.json의 같은 이름 값
   - `tp_cooldown`: s, 푸드의 순간이동(벽 박차기) 대기. 프레데터 대기는 지금 비율(2배)을 유지한다
   - `fog_distance`: m, data/config.json의 같은 이름 값. 푸드는 여기에 food_fog_scale을 곱한 만큼 본다
+- `watch_goal`: 회중시계 값을 찾을 때의 목표. 한 판에 먹는 시계 평균(`eaten_avg`)과 범위(`eaten_min`~`eaten_max`), 실제 경기 시간 평균(`length_avg`, 초), "일찍 끝난 판"의 기준(`within`, 초)
+- `grids.watch`: `npm run sim -- --grid watch`가 돌리는 조합. `knobs`의 값들을 전부 조합해 `levels`의 난이도마다(양쪽 같은 수준) `runs`판씩 돌린다

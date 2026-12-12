@@ -6,6 +6,9 @@
 //   --predator-diff, --food-diff <level>   one side's level
 //   --vary <knob>         a sweep over the values data/sim_settings.json lists for it
 //   --vary <knob>=a,b,c   a sweep over these values; --vary all runs every listed sweep
+//   --grid <name>         every combination of the values data/sim_settings.json lists under
+//                         grids.<name>.knobs, at each of its levels (both sides the same level),
+//                         its "runs" matches each unless --runs is given: one table, a row a combination
 //   --set <name>=<value>  a data/config.json value changed for the whole run (repeatable)
 //   --jobs <n>            matches played at once (the machine's cores)
 //   --out <folder>        where the tables are saved (production/sim)
@@ -19,7 +22,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import config from '../../data/config.json';
 import settings from '../../data/sim_settings.json';
 import type { Diff, Role, Tune } from '../game/match';
-import { CSV_HEAD, csvRows, knobValue, markdownTable, runMatch, seeds, summarize, withKnob, type MatchResult, type SweepRow } from './sim';
+import { CSV_HEAD, WATCH_CSV_HEAD, csvRows, knobValue, markdownTable, runMatch, seeds, summarize, watchCsv, watchSummary, watchTable, withKnob, type MatchResult, type SweepRow, type WatchGoal, type WatchRow } from './sim';
 
 interface Job { tune: Tune; seeds: number[]; diffs: Record<Role, Diff> }
 
@@ -67,7 +70,10 @@ async function play(tune: Tune, list: number[], diffs: Record<Role, Diff>, jobs:
 async function main(): Promise<void> {
   const args = parse(process.argv.slice(2));
   const one = (k: string): string | undefined => args.get(k)?.at(-1);
-  const runs = numArg(one('runs'), settings.runs, 'runs');
+  const gridName = one('grid');
+  const grid = gridName === undefined ? null : (settings.grids as Record<string, { runs: number; levels: string[]; knobs: Record<string, number[]> }>)[gridName];
+  if (gridName !== undefined && !grid) throw new Error(`no grid named ${gridName} in data/sim_settings.json`);
+  const runs = numArg(one('runs'), grid ? grid.runs : settings.runs, 'runs');
   const first = numArg(one('seed'), settings.first_seed, 'seed');
   if (runs < 1 || !Number.isInteger(runs)) throw new Error('--runs is a whole number of 1 or more');
   if (first < 1 || !Number.isInteger(first)) throw new Error('--seed is a whole number of 1 or more');
@@ -97,6 +103,41 @@ async function main(): Promise<void> {
 
   const list = seeds(first, runs);
   const names: Record<Diff, string> = { easy: '쉬움', mid: '중간', hard: '어려움' };
+  const goal = settings.watch_goal as WatchGoal;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  if (grid) { // every combination of the grid's values, at each level: one table
+    const knobs = Object.keys(grid.knobs);
+    let combos: number[][] = [[]];
+    for (const k of knobs) { withKnob(base, k, grid.knobs[k][0]); combos = combos.flatMap(c => grid.knobs[k].map(v => [...c, v])); }
+    const rows: WatchRow[] = [], t0 = Date.now();
+    for (const level of grid.levels) {
+      const d = diffArg(level, 'mid'), same: Record<Role, Diff> = { predator: d, food: d };
+      for (const c of combos) {
+        let tune = base;
+        knobs.forEach((k, i) => { tune = withKnob(tune, k, c[i]); });
+        const t = Date.now();
+        rows.push({ labels: [names[d], ...c.map(String)], summary: watchSummary(await play(tune, list, same, jobs), goal) });
+        process.stderr.write(`${level} ${knobs.map((k, i) => `${k}=${c[i]}`).join(' ')}: ${runs}판 ${((Date.now() - t) / 1000).toFixed(1)}초\n`);
+      }
+    }
+    const text = [
+      `# 회중시계 값 찾기 (CPU 대 CPU, 양쪽 같은 수준)`, '',
+      `- 날짜: ${new Date().toISOString()}`,
+      `- 조합마다 ${runs}판, 시드 ${first}–${first + runs - 1}`,
+      `- 바꾼 값: ${changed.length ? changed.join(', ') : '없음 (나머지는 data/config.json 그대로)'}`,
+      `- 목표: 먹은 시계 평균 ${goal.eaten_avg}개(판마다 ${goal.eaten_min}~${goal.eaten_max}개), 경기 시간 평균 ${goal.length_avg}초`,
+      `- 목표와의 거리: 평균 개수와 평균 시간이 목표에서 벗어난 비율에, ${goal.eaten_min}~${goal.eaten_max}개를 벗어난 판의 비율을 더한 값. 0이 목표`,
+      `- 면을 옮겨 먹은 비율: 먹은 시계 가운데, 생겼을 때 도둑이 있던 면과 다른 면에 있던 것`,
+      '', watchTable(rows, ['난이도', ...knobs]),
+    ].join('\n') + '\n';
+    console.log('\n' + text);
+    mkdirSync(outDir, { recursive: true });
+    const mdPath = join(outDir, `watch-grid-${stamp}.md`), csvPath = join(outDir, `watch-grid-${stamp}.csv`);
+    writeFileSync(mdPath, text);
+    writeFileSync(csvPath, ['level,' + knobs.join(',') + ',' + WATCH_CSV_HEAD, ...watchCsv(rows)].join('\n') + '\n');
+    console.error(`저장: ${mdPath}, ${csvPath} (전체 ${((Date.now() - t0) / 1000).toFixed(1)}초)`);
+    return;
+  }
   const head = [
     `# 승률 시뮬레이션 (CPU 대 CPU)`, '',
     `- 날짜: ${new Date().toISOString()}`,
@@ -107,11 +148,13 @@ async function main(): Promise<void> {
   ];
   const md: string[] = [...head], csv: string[] = [CSV_HEAD];
   const t0 = Date.now();
+  const watchRows: WatchRow[] = [];
   const batch = async (tune: Tune, label: string): Promise<SweepRow['summary']> => {
     process.stderr.write(`${label}: ${runs}판 ... `);
-    const t = Date.now(), s = summarize(await play(tune, list, diffs, jobs));
+    const t = Date.now(), rs = await play(tune, list, diffs, jobs);
     process.stderr.write(`${((Date.now() - t) / 1000).toFixed(1)}초\n`);
-    return s;
+    watchRows.push({ labels: [label], summary: watchSummary(rs, goal) });
+    return summarize(rs);
   };
 
   const rows: SweepRow[] = [{ value: NaN, summary: await batch(base, '지금 값') }];
@@ -124,10 +167,10 @@ async function main(): Promise<void> {
     csv.push(...csvRows(sweep, knob));
   }
 
+  md.push('', '## 회중시계', '', watchTable(watchRows, ['배치']));
   const text = md.join('\n') + '\n';
   console.log('\n' + text);
   mkdirSync(outDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const mdPath = join(outDir, `sim-${stamp}.md`), csvPath = join(outDir, `sim-${stamp}.csv`);
   writeFileSync(mdPath, text);
   writeFileSync(csvPath, csv.join('\n') + '\n');

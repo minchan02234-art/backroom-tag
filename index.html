@@ -34,6 +34,12 @@
   #board .thf { background: #f3f1ea; color: #15161a; }
   #clock { display: flex; align-items: center; justify-content: center; min-width: 13vh; padding: 0 2vh;
     background: #101217; color: #fff; font-size: 4.4vh; letter-spacing: 0.05em; }
+  /* a pocket watch eaten: what came off the clock pops under it, in the watch's gold */
+  #cut { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 0.7vh; padding: 0.5vh 1.6vh;
+    background: #f1c232; color: #15161a; font-size: 3vh; letter-spacing: 0.04em; opacity: 0; }
+  #cut.on { animation: cut var(--cut-time, 1.2s) ease-out forwards; }
+  @keyframes cut { 0% { opacity: 0; transform: translate(-50%, -1vh) scale(1.35); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0.6vh); } }
   #batons { display: flex; gap: 0.7vh; align-items: center; }
   .baton { width: 3.4vh; height: 1.1vh; border-radius: 0.55vh; transform: rotate(-30deg);
     background: linear-gradient(#ff6a5e, #c8231c 55%, #8e140f); box-shadow: 0 0.15vh 0 rgba(0, 0, 0, 0.35);
@@ -45,7 +51,7 @@
     text-shadow: 0 0.8vh 0 #c8231c, 0 1.6vh 3vh rgba(0, 0, 0, 0.6); }
   #countNum.pop { animation: pop 0.45s ease-out; }
   @keyframes pop { from { transform: scale(1.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { #countNum.pop { animation: none; } .baton { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #countNum.pop { animation: none; } .baton { transition: none; } #cut.on { animation: none; opacity: 1; } }
   /* the results' match record */
   .stats { display: flex; gap: 0; margin: 2.4vh 0 1.2vh; border-top: 0.45vh solid #f1dc7a; background: #101217;
     box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.45); }
@@ -142,7 +148,8 @@
 <div id="hud" class="layer">
   <div id="board">
     <div class="side pol">경찰?</div>
-    <div id="clock">3:00</div>
+    <div id="clock">5:00</div>
+    <div id="cut" aria-live="polite"></div>
     <div class="side thf">도둑<span id="batons"></span></div>
   </div>
   <canvas id="minimap"></canvas>
@@ -153,7 +160,7 @@
 <div id="poster" class="layer"><div class="fill"></div><img id="posterImg" alt=""></div>
 <div id="title" class="layer screen">
   <h1>경찰?과 도둑</h1>
-  <p class="pitch">바닥, 벽, 천장을 오가며 쫓고 도망치는 3분 경기</p>
+  <p class="pitch">바닥, 벽, 천장을 오가며 쫓고 도망치는 5분 경기</p>
   <div class="menu" id="diffRow">
     <span class="cap">CPU 난이도</span>
     <div class="row" id="diffs">
@@ -205,6 +212,7 @@
     <div><b id="statTime">0:00</b><span>버틴 시간</span></div>
     <div><b id="statMoves">0번</b><span>면을 옮긴 횟수</span></div>
     <div><b id="statBatons">0개</b><span>뺏긴 바톤</span></div>
+    <div><b id="statWatches">0개</b><span>먹은 시계</span></div>
   </div>
   <p class="dim" id="resStat"></p>
   <div class="row">

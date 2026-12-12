@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import config from '../../data/config.json';
 import { cpuThink, newMatch, sightOf, stepMatch, type Tune } from '../../src/game/match';
 import { los, makeWorld, solid } from '../../src/game/world';
-import { CSV_HEAD, csvRows, markdownTable, runMatch, seeds, summarize, withKnob, type MatchResult } from '../../src/sim/sim';
+import settings from '../../data/sim_settings.json';
+import { CSV_HEAD, WATCH_CSV_HEAD, csvRows, markdownTable, runMatch, seeds, summarize, watchCsv, watchSummary, watchTable, withKnob, type MatchResult, type WatchGoal } from '../../src/sim/sim';
 
 /** The shipped tuning values, from data/config.json. */
 function shipped(): Tune {
@@ -21,12 +22,17 @@ describe('a simulated match', () => {
     expect(runMatch(short(), 3, MID)).toEqual(runMatch(short(), 3, MID));
   });
 
-  it('ends with the predator catching every life, or the food lasting the whole clock', () => {
-    const t = short();
+  it('ends with the predator catching every life, or the food lasting out a clock its watches cut', () => {
+    const t = short(), cut = t.watch_time_cut;
     for (const s of seeds(1, 6)) {
       const r = runMatch(t, s, MID);
       if (r.winner === 'predator') { expect(r.catches).toBe(t.lives); expect(r.length).toBeLessThanOrEqual(SHORT); }
-      else { expect(r.catches).toBeLessThan(t.lives); expect(r.length).toBeCloseTo(SHORT, 6); }
+      else { // the clock ran out, or the last watch was eaten with no more than one cut left on it
+        expect(r.catches).toBeLessThan(t.lives);
+        const before = r.length + cut * Math.max(0, r.eaten - 1); // played, plus every cut but the last
+        expect(before).toBeGreaterThanOrEqual(SHORT - cut - 1e-6); expect(before).toBeLessThanOrEqual(SHORT + 1 / 60 + 1e-6); // the step the clock ran out on is played too
+      }
+      expect(r.eaten + r.lost).toBeLessThanOrEqual(r.made);
       if (r.catches > 0) { expect(r.firstCatch).not.toBeNull(); expect(r.firstCatch!).toBeLessThanOrEqual(r.length); }
       else expect(r.firstCatch).toBeNull();
     }
@@ -125,10 +131,10 @@ describe('the knobs a sweep turns', () => {
 
 describe('the tables', () => {
   const results: MatchResult[] = [
-    { seed: 1, winner: 'predator', length: 60, catches: 3, firstCatch: 10 },
-    { seed: 2, winner: 'food', length: 180, catches: 1, firstCatch: 30 },
-    { seed: 3, winner: 'food', length: 180, catches: 0, firstCatch: null },
-    { seed: 4, winner: 'predator', length: 120, catches: 3, firstCatch: 20 },
+    { seed: 1, winner: 'predator', length: 60, catches: 3, firstCatch: 10, made: 8, eaten: 4, lost: 2, crossed: 1, caughtGoing: 2 },
+    { seed: 2, winner: 'food', length: 180, catches: 1, firstCatch: 30, made: 20, eaten: 12, lost: 6, crossed: 9, caughtGoing: 1 },
+    { seed: 3, winner: 'food', length: 180, catches: 0, firstCatch: null, made: 22, eaten: 12, lost: 8, crossed: 6, caughtGoing: 0 },
+    { seed: 4, winner: 'predator', length: 120, catches: 3, firstCatch: 20, made: 10, eaten: 4, lost: 4, crossed: 0, caughtGoing: 1 },
   ];
 
   it('summarize counts the wins, the lengths, the catches and the first catch over matches that had one', () => {
@@ -148,5 +154,39 @@ describe('the tables', () => {
     const csv = csvRows(rows, 'speed_gap');
     expect(csv).toEqual(['speed_gap,0.3,4,2,2,0.5,0.5,135,60,180,1.75,20,3', 'speed_gap,0.6,4,2,2,0.5,0.5,135,60,180,1.75,20,3']);
     expect(CSV_HEAD.split(',')).toHaveLength(csv[0].split(',').length);
+  });
+
+  it('the watch summary counts what was eaten, how long matches really ran, and where the watches went', () => { // the exact numbers are the point
+    const goal: WatchGoal = { eaten_avg: 12.5, eaten_min: 10, eaten_max: 18, length_avg: 180, within: 150 };
+    const s = watchSummary(results, goal);
+    expect(s.runs).toBe(4);
+    expect(s.avgEaten).toBe(8); expect(s.minEaten).toBe(4); expect(s.maxEaten).toBe(12);
+    expect(s.avgLength).toBe(135); expect(s.maxLength).toBe(180);
+    expect(s.withinRate).toBe(0.5); // the 60 s and the 120 s match
+    expect(s.predatorRate).toBe(0.5); expect(s.foodRate).toBe(0.5);
+    expect(s.eatenShare).toBeCloseTo(32 / 60, 9); expect(s.lostShare).toBeCloseTo(20 / 60, 9);
+    expect(s.caughtGoing).toBe(4);
+    expect(s.crossedShare).toBe(0.5);
+    expect(s.inRangeRate).toBe(0.5);
+    expect(s.miss).toBeCloseTo(4.5 / 12.5 + 45 / 180 + 0.5, 9);
+  });
+
+  it('the watch table has a header and one row per batch, in Markdown and in CSV', () => {
+    const goal = settings.watch_goal as WatchGoal, rows = [{ labels: ['중간', '8', '8', '3'], summary: watchSummary(results, goal) }];
+    const md = watchTable(rows, ['난이도', 'watch_interval', 'watch_min_gap', 'watch_max']).split('\n');
+    expect(md).toHaveLength(3);
+    expect(md[0]).toContain('먹은 시계 평균');
+    expect(md[2]).toMatch(/^\| 중간 \| 8 \| 8 \| 3 \| 4 \| 8\.0 \| 4 \| 12 \| 2:15 \| 3:00 \|/);
+    const csv = watchCsv(rows);
+    expect(csv[0].split(',')).toHaveLength(4 + WATCH_CSV_HEAD.split(',').length);
+  });
+});
+
+describe('the watch grid the simulation searches', () => {
+  it('lists the intervals, the gaps and the counts to combine, at all three levels', () => {
+    const g = settings.grids.watch;
+    expect(g.levels).toEqual(['easy', 'mid', 'hard']);
+    expect(Object.keys(g.knobs)).toEqual(['watch_interval', 'watch_min_gap', 'watch_max']);
+    for (const k of Object.keys(g.knobs)) expect(k in config).toBe(true); // each is a data/config.json value
   });
 });
